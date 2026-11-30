@@ -15,8 +15,9 @@ from .bank_rec_model import ReconciliationRunModel
 from .ledger_tax_models import BillModel, JournalEntryModel, TDSEntryModel, GSTR1RecordModel
 
 class UserRole(str, enum.Enum):
-    ADMIN = "admin"   
-    USER = "user"     
+    ADMIN = "admin"
+    USER = "user"
+    TEST = "test"
 
 
 class UserStatus(str, enum.Enum):

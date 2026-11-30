@@ -5,18 +5,22 @@ from typing import Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.shared.settings import Config
 from database.session import DatabaseManager
 from database.user import User, UserRole
+from ._base import Base
 
 
-def promote(identifier: str) -> bool:
+def promote(identifier: str, role: str) -> bool:
+    """Promote a user to the requested supported role."""
+    role = role.lower()
+    if role not in {UserRole.ADMIN.value, UserRole.TEST.value}:
+        raise ValueError("role must be 'admin' or 'test'")
+
+    return promote_user(identifier, Base().get_manager, role)
+
+
+def promote_user(identifier: str, db_manager: DatabaseManager, role: str) -> bool:
     """Promote a user identified by email address or user ID."""
-    config = Config.from_env()
-    manager = DatabaseManager(
-        db_url=config.SQLALCHEMY_SYNC_DATABASE_URI,
-        pool_workers=config.POOL_WORKERS or 1,
-    )
 
     def _promote(session: Session) -> Optional[tuple[str, str]]:
         user = session.query(User).filter(
@@ -24,19 +28,19 @@ def promote(identifier: str) -> bool:
         ).first()
         if user is None:
             return None
-
-        user.role = UserRole.ADMIN
+        
+        user.role = UserRole.ADMIN if role.lower() == "admin" else UserRole.TEST
         return user.id, user.email or ""
 
     try:
-        promoted = manager.run(_promote)
+        promoted = db_manager.run(_promote)
     finally:
-        manager.dispose()
+        db_manager.dispose()
 
     if promoted is None:
         print(f"No user found with email or id={identifier!r}")
         return False
 
     user_id, email = promoted
-    print(f"User {email or user_id!r} is now an ADMIN.")
+    print(f"User {email or user_id!r} is now a {role.upper()}.")
     return True

@@ -103,7 +103,7 @@ def _run_api_call(operation: str, arguments: dict) -> Any:
 
     kwargs = dict(arguments)
     if target == "admin":
-        from service.promote_admin import promote
+        from Backend.service.promote_user import promote
 
         return promote(**kwargs)
 

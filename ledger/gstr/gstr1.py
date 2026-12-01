@@ -1,3 +1,10 @@
+"""Build GSTR-1 outward-supply tables from normalized invoice dictionaries.
+
+The builder classifies sales documents into the relevant return tables,
+normalizes tax and place-of-supply data, aggregates HSN summaries, and returns
+reconciliation details and warnings alongside the table data.
+"""
+
 from __future__ import annotations
 
 import re
@@ -51,11 +58,13 @@ _UQC_VALID = set(_UQC_SYNONYMS.values()) | {"OTH", "NA", "BAL", "BKL", "BOU", "B
 
     
 def b2cl_limit_on(d: Optional[date]) -> float:
+    """Return the B2C-large invoice threshold applicable on a supply date."""
     if d is not None and d < _B2CL_CHANGE_DATE:
         return _B2CL_LIMIT_OLD
     return _B2CL_LIMIT_NEW
 
 def plausible_rates_on(d: Optional[date]) -> set[float]:
+    """Return GST rate slabs considered plausible for a date."""
     slabs = _RATES_BEFORE if (d is not None and d < _GST_2_0_DATE) else _RATES_AFTER
     return slabs | _SPECIAL_RATES
 
@@ -64,6 +73,7 @@ def _snap_rate(rate: float, d: Optional[date]) -> float:
     return best if abs(best - rate) <= 0.35 else round(rate, 2)
 
 def to_uqc(unit: Optional[str], hsn: str) -> str:
+    """Normalize an invoice unit to a GST quantity code."""
     if hsn.startswith("99"):
         return "NA"
     u = (unit or "").strip().lower().rstrip(".")
@@ -84,16 +94,15 @@ def __series_split(number: str) -> Tuple[str, Optional[int]]:
     return m.group(1), int(m.group(2))
 
 class GSTR1Builder:
-    """
-    GSTR-1 (Outward Supplies Return) Data Aggregator
+    """Aggregate normalized sales bills into GSTR-1 tables.
 
-    Consumes the same list[dict] produced by the scanner / data_extractor.py
-    and produces structured data for every table required in GSTR-1:
+    ``bills`` should contain normalized invoice dictionaries, including a
+    direction, invoice date, party GSTIN/place of supply, taxable value, tax
+    amounts, and optional item/HSN details. The result includes B2B, B2C,
+    credit/debit-note, nil-rated, HSN, and reconciliation data where available.
 
-        Table 4  — B2B Taxable Outward Supplies  (invoice-wise, GSTIN-holder buyers)
-        Table 7  — B2C (Large) Taxable Outward Supplies  (inter-state, > ₹2.5 lakh)
-        Table 8  — Nil-rated / Exempt / Non-GST Outward Supplies
-        Table 12 — HSN-wise Summary of Outward Supplies
+    ``supplier_gstin`` overrides supplier identification inferred from bills.
+    ``turnover_over_5cr`` selects the applicable HSN-summary detail level.
     """
 
     def __init__(
@@ -102,6 +111,7 @@ class GSTR1Builder:
         supplier_gstin: Optional[str] = None,
         turnover_over_5cr: bool = False
     ) -> None:
+        """Prepare bills and supplier settings for one GSTR-1 build."""
         self.bills = bills
         self.supplier_gstin = (supplier_gstin or "").strip().upper() or None
         self.turnover_over_5cr = turnover_over_5cr
@@ -520,6 +530,7 @@ class GSTR1Builder:
     
     @staticmethod
     def compute_totals(tables: dict) -> dict:
+        """Calculate return totals from already grouped GSTR-1 tables."""
         def _sum(rows, key, signed=False) -> Decimal:
             total = Decimal("0")
             for r in rows or []:
@@ -572,6 +583,7 @@ class GSTR1Builder:
     
     
     def build(self, period_label: str = "") -> dict:
+        """Build and return all GSTR-1 tables for the supplied period label."""
         warnings: List[str] = []
         own_state = self._supplier_state(warnings)
         

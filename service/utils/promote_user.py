@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from database.session import DatabaseManager
 from database.user import User, UserRole
-from ._base import Base
+from .._base import Base
 
 
 def promote(identifier: str, role: str) -> bool:

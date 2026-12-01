@@ -27,6 +27,17 @@ from .ledger_tax_models import (
     GSTR1RecordModel,
 )
 
+from .business_profile_model import BusinessProfileModel
+from .itc_payment_models import BillPaymentModel, ItcEventModel, ItcPeriodModel
+from .firm_models import (
+    ApprovalModel, 
+    AuditLogModel, 
+    ClientAccessModel, 
+    FirmClientModel, 
+    FirmMemberModel, 
+    FirmModel,
+)
+
 from .period_model import (
     FiscalPeriod,
     PeriodAccountBalance,
@@ -35,17 +46,14 @@ from .period_model import (
 )
 
 __all__ = [
-    # core
     "Base",
     "DatabaseManager",
 
-    # user
     "User",
     "UserRole",
     "UserStatus",
     "RevokedTokenModel",
 
-    # bank reconciliation
     "LedgerSource",
     "LedgerFormatModel",
     "BankStatementModel",
@@ -55,7 +63,17 @@ __all__ = [
     "MatchPatternModel",
     "AuditInvestigationItemModel",
 
-    # ledger / tax
+    "BusinessProfileModel",
+    "ItcEventModel",
+    "ItcPeriodModel",
+    "BillPaymentModel",
+    "FirmModel",
+    "FirmMemberModel",
+    "FirmClientModel",
+    "ClientAccessModel",
+    "ApprovalModel",
+    "AuditLogModel",
+
     "BillModel",
     "JournalEntryModel",
     "JournalLineModel",
@@ -63,7 +81,6 @@ __all__ = [
     "TDSAggregateModel",
     "GSTR1RecordModel",
     
-    # fiscal periods
     "FiscalPeriod",
     "PeriodAccountBalance",
     "PeriodGSTPosition",

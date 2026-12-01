@@ -9,7 +9,23 @@ from .ledger import LedgerBuilder, build_ledger
 from .opening_balances import load_opening_balances
 from .journal import JournalBuilder
 from .tds import TDSEngine
-from .gstr import GSTR1Builder, GSTR2BReconciler, GSTR3BBuilder
+
+from .gstr.gstr1 import GSTR1Builder
+from .gstr.gstr2b import GSTR2BReconciler
+from .gstr.gstr3b import GSTR3BBuilder
+from .gstr.gstr1_json import build_gstr1_json, validate_gstr1_json
+from .gstr.itc_ledger import (
+    claimed_map, disallowed_map, events_from_decisions, net_state, EVENT_TYPES, signed_totals
+)
+
+from .utils.gst_states import normalize_pos
+from .utils.helper import _parse_date as _parse_day, HEADS
+
+from .firm_rules import (
+    APPROVAL_KINDS, GENESIS, ROLES, assess_client, can, can_assign, can_manage_member, chain_hash,
+    effective_status, four_eyes_error, next_status, snapshot_hash, statutory_due_dates, verify_chain,
+)
+from .business_profile import clean_profile
 
 from schema import DeducteeType, Form26Q, JournalEntry, DrCr, TrialBalance
 
@@ -25,19 +41,39 @@ __all__ = [
     "GSTR1Builder",
     "GSTR2BReconciler",
     "GSTR3BBuilder",
+    "build_gstr1_json",
+    "validate_gstr1_json",
+    "normalize_pos",
+    
+    "claimed_map", 
+    "disallowed_map", 
+    "events_from_decisions", 
+    "net_state",
+    "signed_totals",
+    "EVENT_TYPES",
+    "HEADS",
+    
+    "_parse_day",
+    
+    "APPROVAL_KINDS", 
+    "GENESIS", "ROLES", 
+    "assess_client", 
+    "can", 
+    "can_assign", 
+    "can_manage_member", 
+    "chain_hash",
+    "effective_status", 
+    "four_eyes_error", 
+    "next_status", 
+    "snapshot_hash", 
+    "statutory_due_dates", 
+    "verify_chain",
+    
+    "clean_profile"
 ]
 
 
 def _fy_quarters(financial_year: str) -> dict[str, tuple[date, date]]:
-    """
-    Return the four quarter date ranges for an Indian financial year.
-
-    "2025-26"  →
-        Q1: 01-Apr-2025 … 30-Jun-2025
-        Q2: 01-Jul-2025 … 30-Sep-2025
-        Q3: 01-Oct-2025 … 31-Dec-2025
-        Q4: 01-Jan-2026 … 31-Mar-2026
-    """
     try:
         start_year = int(financial_year.split("-")[0])
     except (ValueError, IndexError):
@@ -51,9 +87,11 @@ def _fy_quarters(financial_year: str) -> dict[str, tuple[date, date]]:
         "Q4": (date(end_year,   1,  1), date(end_year,   3,  31)),
     }
 
+def _fy_label(d: date) -> str:
+    year = d.year if d.month >= 4 else d.year - 1
+    return f"{year}-{str(year + 1)[-2:]}"
 
 def _deductee_type_from_str(raw: Optional[str]) -> DeducteeType:
-    """Convert a string from the bill dict to a DeducteeType enum value."""
     if not raw:
         return DeducteeType.UNKNOWN
 
@@ -66,23 +104,12 @@ def _deductee_type_from_str(raw: Optional[str]) -> DeducteeType:
 
     return DeducteeType.UNKNOWN
 
-
 def logger_print(msg: str) -> None:
-    """Thin wrapper so TDS-level logs can be suppressed by setting LOG_TDS=0."""
     import os
     if os.environ.get("LOG_TDS", "1") != "0":
         print(msg)
 
-
 def _entry_to_bill_stub(entry: JournalEntry) -> dict:
-    """
-    Construct a minimal bill-dict from a JournalEntry so TDSEngine.process_bill()
-    has something to work with even when the original bill dict is unavailable.
-
-    Only fields used by the TDS engine (vendor name, grand_total, narration)
-    are populated.  GST components are left as 0 — so TDS base = grand total,
-    which is the conservative (safe) fallback.
-    """
     total_dr = sum(l.amount for l in entry.lines if l.dr_cr == DrCr.DEBIT)
     return {
         "_status":        "ok",
@@ -90,7 +117,7 @@ def _entry_to_bill_stub(entry: JournalEntry) -> dict:
         "invoice_number": entry.invoice_number,
         "invoice_date":   entry.date.strftime("%d-%m-%Y"),
         "grand_total":    total_dr,
-        "taxable_amount": total_dr,    # conservative: no GST breakdown
+        "taxable_amount": total_dr,    
         "cgst_amount":    0.0,
         "sgst_amount":    0.0,
         "igst_amount":    0.0,
@@ -98,17 +125,7 @@ def _entry_to_bill_stub(entry: JournalEntry) -> dict:
         "account_name":   entry.vendor_name,
     }
 
-
 def _trial_balance_to_opening_format(tb: TrialBalance) -> list[dict]:
-    """
-    Convert a TrialBalance into the {"account", "balance", "side"} shape that
-    opening_balances.load_opening_balances() expects under "opening_balances",
-    so a period's closing position can be dropped straight into the next
-    period's opening_balances.json without hand-editing.
-
-    Zero-balance accounts are already excluded — LedgerBuilder.trial_balance()
-    skips them when building tb.lines.
-    """
     out: list[dict] = []
     for line in tb.lines:
         if line.closing_debit:
@@ -117,80 +134,23 @@ def _trial_balance_to_opening_format(tb: TrialBalance) -> list[dict]:
             out.append({"account": line.account, "balance": line.closing_credit, "side": "Cr"})
     return out
 
-
 def build_complete_ledger(
     bills:                  list[dict],
     opening_balances_json:  Optional[Path | str] = None,
     as_on_date:             Optional[date]        = None,
     period_label:           str                   = "",
-    financial_year:         str                   = "2025-26",
+    financial_year:         Optional[str]         = None,
     deductor_tan:           Optional[str]         = None,
     deductor_name:          Optional[str]         = None,
     form_26q_quarters:      Optional[list[str]]   = None,
     close_books_on:         Optional[date]        = None,
 ) -> dict:
-    """
-    Complete pipeline: bills → journal entries → TDS layer → general ledger → reports.
-
-    Parameters
-    ----------
-    bills
-        List of bill dicts from the scanner.  Each dict may carry optional
-        TDS metadata fields (see module docstring).
-    opening_balances_json
-        Path to opening_balances.json.  Loaded first so opening entries
-        precede all transactions.
-    as_on_date
-        Date for trial balance / creditors-ageing computation (default: today).
-    period_label
-        Human-readable label for GST summary (e.g. "Apr-2025").
-    financial_year
-        Indian FY string "YYYY-YY" used for Form 26Q headers and quarter
-        date ranges (default: "2025-26").
-    deductor_tan
-        TAN of the deducting business — printed on Form 26Q.
-    deductor_name
-        Legal name of the deducting entity — printed on Form 26Q.
-    form_26q_quarters
-        Which quarters to generate Form 26Q for.
-        Default: all four ["Q1", "Q2", "Q3", "Q4"].
-    close_books_on
-        If provided, run year-end closing entries after posting all transactions.
-        Should be the last day of the financial year, e.g. date(2026, 3, 31).
-        The closing entries are posted to the GL and included in the audit trail.
-        When not provided (default), books are left open (current behaviour).
-
-    Returns
-    -------
-    dict with keys:
-        "general_ledger"        GeneralLedger
-        "trial_balance"         TrialBalance
-        "gst_summary"           GSTSummary
-        "cash_book"             list[CashBookLine]
-        "creditors_ageing"      list[AgeingLine]
-        "all_entries"           list[JournalEntry]  — full audit trail
-        "period_start"          date | None
-        "tds_engine"            TDSEngine           — for downstream mark_deposited()
-        "tds_register"          TDSRegister         — full FY register
-        "tds_warnings"          list[str]           — 206AA, threshold alerts, etc.
-        "tds_pending_deposits"  list[dict]          — overdue TDS with due dates
-        "form_26q"              dict[str, Form26Q]  — keyed by quarter "Q1"…"Q4"
-        "closing_result"        ClosingResult | None — populated when close_books_on given
-        "books_closed"          bool                — True if closing entries were generated
-        "closing_balances"      list[dict]          — {"account","balance","side"} snapshot of
-                                                        every non-zero account as_on_date; once
-                                                        close_books_on has been posted, nominal
-                                                        (P&L) accounts are already zeroed out by
-                                                        journal.py's close_books(), so this is a
-                                                        ready-made drop-in for next period's
-                                                        opening_balances.json "opening_balances" list.
-    """
 
     as_on_date         = as_on_date or date.today()
+    financial_year     = financial_year or _fy_label(as_on_date)
     form_26q_quarters  = form_26q_quarters or ["Q1", "Q2", "Q3", "Q4"]
     all_tds_warnings:  list[str] = []
 
-    # Stage 1: Opening balances
     opening_entries: list[JournalEntry] = []
     period_start:    Optional[date]     = None
 
@@ -200,13 +160,10 @@ def build_complete_ledger(
         print(f"[pipeline]   ✓ {len(opening_entries)} opening / manual entries loaded")
 
 
-    # Stage 2: Raw journal entries from bills
     print(f"[pipeline] Building raw journal entries from {len(bills)} bills...")
     raw_entries: list[JournalEntry] = JournalBuilder.to_journal_entries(bills)
     print(f"[pipeline]   ✓ {len(raw_entries)} raw journal entries created")
 
-    # Stage 3: TDS layer
-    # The engine is stateful — keeps running aggregates for threshold tracking.
     print("[pipeline] Running TDS layer...")
     engine = TDSEngine(
         financial_year = financial_year,
@@ -214,7 +171,6 @@ def build_complete_ledger(
         deductor_name  = deductor_name,
     )
 
-    # Build a lookup: vendor|invoice_number → bill dict (for TDS metadata)
     _bill_index: dict[str, dict] = {
         f"{b.get('vendor_name', '')}|{b.get('invoice_number', '')}": b
         for b in bills
@@ -226,18 +182,14 @@ def build_complete_ledger(
     tds_applied_count    = 0
 
     for entry in raw_entries:
-        # Only purchase / payment vouchers attract TDS deducted by us
-        # (sales entries attract TDS receivable — handled separately)
         if entry.direction == "output":
             tds_modified_entries.append(entry)
             continue
 
-        # Retrieve the source bill to read TDS metadata fields
         bill_key  = f"{entry.vendor_name}|{entry.invoice_number}"
         src_bill  = _bill_index.get(bill_key, {})
 
-        # Pull TDS metadata from bill dict (all optional)
-        tds_section    = src_bill.get("tds_section")        # explicit override
+        tds_section    = src_bill.get("tds_section")     
         deductee_pan   = src_bill.get("deductee_pan")
         deductee_type  = _deductee_type_from_str(src_bill.get("deductee_type"))
         deductee_gstin = src_bill.get("deductee_gstin")
@@ -265,7 +217,7 @@ def build_complete_ledger(
             )
         else:
             tds_skipped_count += 1
-            tds_modified_entries.append(entry)   # original unmodified entry
+            tds_modified_entries.append(entry)  
 
     print(
         f"[pipeline]   ✓ TDS applied on {tds_applied_count} entries, "
@@ -274,7 +226,6 @@ def build_complete_ledger(
     if all_tds_warnings:
         print(f"[pipeline]   ⚠ {len(all_tds_warnings)} TDS warning(s) — see result['tds_warnings']")
 
-    # Stage 4: Post all entries to General Ledger
     close_label = period_label or financial_year
     if close_books_on:
         print(f"[pipeline] Posting entries to General Ledger (with year-end closing on {close_books_on})...")
@@ -282,21 +233,18 @@ def build_complete_ledger(
         print("[pipeline] Posting entries to General Ledger...")
 
     ledger_builder, all_entries, closing_result = LedgerBuilder.build(
-        bills             = [],                     # bills already converted above
+        bills             = [],                
         opening_balances  = opening_entries,
-        _prebuilt_entries = tds_modified_entries,   # pass TDS-modified entries directly
+        _prebuilt_entries = tds_modified_entries,   
         close_books_on    = close_books_on,
         period_label      = close_label,
     )
-    # Reports (trial balance / creditors ageing) are wanted "as on" as_on_date,
-    # which may differ from close_books_on — so point the builder at it explicitly.
     ledger_builder.as_on = as_on_date
     gl = ledger_builder.gl
 
     print(f"[pipeline]   ✓ {len(all_entries)} total entries posted")
     print(f"[pipeline]   ✓ {len(gl.accounts)} accounts in ledger")
 
-    # Stage 4b: Log closing result
     if closing_result is not None:
         sign = "+" if closing_result.is_profit else "-"
         print(
@@ -313,18 +261,15 @@ def build_complete_ledger(
     else:
         print("[pipeline]   ℹ Books NOT closed (pass close_books_on=date(YYYY,3,31) to close)")
 
-    # Stage 5: Trial balance
     print("[pipeline] Generating trial balance...")
     tb = ledger_builder.trial_balance()
     status = "✓ BALANCED" if tb.is_balanced else f"⚠ OUT OF BALANCE by ₹{tb.difference}"
     print(f"[pipeline]   {status} | Dr ₹{tb.total_debit:,.2f} | Cr ₹{tb.total_credit:,.2f}")
 
-    # Stage 5b: Closing balances (carry-forward snapshot)
     closing_balances = _trial_balance_to_opening_format(tb)
     if closing_result is not None:
         print(f"[pipeline]   ✓ Closing balances: {len(closing_balances)} accounts ready for carry-forward")
 
-    # Stage 6: GST summary
     print("[pipeline] Computing GST summary...")
     gs = ledger_builder.gst_summary(period_label=period_label)
     print(
@@ -333,12 +278,10 @@ def build_complete_ledger(
     )
     print(f"[pipeline]   ✓ Net GST payable: ₹{gs.net_total_payable:,.2f}")
 
-    # Stage 7: Cash book & creditors ageing
     cb = ledger_builder.extract_cash_book()
     ca = ledger_builder.creditors_ageing()
     print(f"[pipeline]   ✓ Cash book: {len(cb)} postings | Creditors: {len(ca)} accounts")
 
-    # Stage 8: TDS register & Form 26Q
     print("[pipeline] Building TDS register and Form 26Q...")
     tds_register = engine.get_register()
 
@@ -377,7 +320,6 @@ def build_complete_ledger(
     print("[pipeline] ✓ Complete.")
 
     return {
-        # Core ledger outputs
         "general_ledger":       gl,
         "trial_balance":        tb,
         "gst_summary":          gs,
@@ -385,13 +327,13 @@ def build_complete_ledger(
         "creditors_ageing":     ca,
         "all_entries":          all_entries,
         "period_start":         period_start,
-        # TDS outputs
-        "tds_engine":           engine,         # keep for mark_deposited() calls
+
+        "tds_engine":           engine,       
         "tds_register":         tds_register,
         "tds_warnings":         all_tds_warnings,
         "tds_pending_deposits": pending,
         "form_26q":             form_26q_dict,
-        # Year-end closing
+
         "closing_result":       closing_result,
         "books_closed":         closing_result is not None,
         "closing_balances":     closing_balances,

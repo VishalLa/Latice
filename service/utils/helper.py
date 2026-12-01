@@ -119,3 +119,30 @@ def fy_label_for_date(d: date) -> str:
     year = d.year if d.month >= 4 else d.year - 1
     return f"{year}-{str(year+1)[-2:]}"
 
+
+def _fail(code: str, *errors: str) -> Dict[str, Any]:
+    return {
+        "ok": False, 
+        "code": code, 
+        "errors": list(errors), 
+        "error": "; ".join(errors)
+    }
+
+def _to_date(value: Any) -> Optional[date]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+    
+def _now() -> datetime:
+    return datetime.utcnow().replace(microsecond=0)
+
+def _jsonable(value: Any) -> Any:
+    import json
+    return json.loads(json.dumps(value, default=str))

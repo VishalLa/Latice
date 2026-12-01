@@ -1,4 +1,4 @@
-from service.manage_db import initialize_database
+from service.utils.manage_db import initialize_database
 
 
 if __name__ == "__main__":

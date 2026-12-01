@@ -29,10 +29,11 @@ from .bank_rec_service.run_result_service_bank_rec import ResultBankRec
 
 from .reports.bank_recon_xlsx import write_bank_recon_xlsx
 from .reports.gstr1_xlsx import write_gstr1_xlsx
+from .reports.gstr3b_xlsx import write_gstr3b_xlsx
 from .reports.journal_xlsx import write_journal_xlsx
 from .reports.ledger_xlsx import write_ledger_xlsx
 from .reports.tds_xlsx import write_tds_xlsx
-from .helper import _log_call
+from .utils.helper import _log_call
 
 
 class GenerateReports:
@@ -127,6 +128,30 @@ class GenerateReports:
         path = os.path.join(self.export_dir, filename)
         write_gstr1_xlsx(result, path)
         
+        return path, True
+
+
+    @_log_call
+    def export_gstr3b_report(
+        self,
+        result: dict,
+        recon: Optional[dict] = None,
+        owner_id: Optional[str] = None,
+        output_path: Optional[str] = None,
+    ) -> Tuple[str, bool]:
+        """Write the GSTR-3B workings and reconciliation workbook."""
+        if not result:
+            return "No GSTR-3B result was supplied.", False
+
+        period_label = str(result.get("period_label") or "period")
+        if output_path:
+            path = output_path
+        else:
+            owner = secure_filename(owner_id or "all")
+            filename = secure_filename(f"gstr3b_{owner}_{period_label}.xlsx")
+            path = os.path.join(self.export_dir, filename)
+
+        write_gstr3b_xlsx(result, recon, path)
         return path, True
     
     

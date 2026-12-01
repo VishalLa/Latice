@@ -28,7 +28,7 @@ from schema import (
     BankStatement as SchemaBank
 )
 from .._base import Base
-from ..helper import _log_db_errors
+from ..utils.helper import _log_db_errors
 from ..reports.bank_recon_xlsx import write_bank_recon_xlsx
 
 logger = logging.getLogger(__name__)

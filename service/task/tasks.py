@@ -41,7 +41,12 @@ from ..generate_reports import GenerateReports
 
 from ..ledger_service.rebuild_service_ledger import RebuildServiceLedger
 from ..ledger_service.rec_journal_posting import RecJournalPosting
+from ..ledger_service.itc_service import ItcLedgerService
 
+from ..firm_service.firm_service import FirmService
+from ..firm_service.profile_service import ProfileService
+
+from ..payment_service import PaymentService
 from ..run_pipelines import RunBill
 from ..user_service import UserService
 
@@ -103,7 +108,7 @@ def _run_api_call(operation: str, arguments: dict) -> Any:
 
     kwargs = dict(arguments)
     if target == "admin":
-        from Backend.service.promote_user import promote
+        from service.utils.promote_user import promote
 
         return promote(**kwargs)
 
@@ -138,7 +143,7 @@ def _run_api_call(operation: str, arguments: dict) -> Any:
     return _jsonable(result)
 
 
-@lru_cache(maxsize=6)
+@lru_cache(maxsize=16)
 def _get_service_instance(target: str):
     base = Base()
     manager = base.get_manager
@@ -149,6 +154,10 @@ def _get_service_instance(target: str):
         "reports": lambda: GenerateReports(db_manager=manager),
         "ledger": lambda: RebuildServiceLedger(db_manager=manager),
         "journal": lambda: RecJournalPosting(db_manager=manager),
+        "profile": lambda: ProfileService(db_manager=manager),
+        "itc": lambda: ItcLedgerService(db_manager=manager),
+        "payment": lambda: PaymentService(db_manager=manager),
+        "firm": lambda: FirmService(db_manager=manager),
     }
     return factories[target]()
 

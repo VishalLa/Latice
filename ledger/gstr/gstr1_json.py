@@ -20,6 +20,7 @@ def _rate(x: float) -> int:
 
 
 def format_fp(period: str) -> str:
+    """Normalize a filing period to GSTN's MMYYYY representation."""
     p = (period or "").strip()
     if re.fullmatch(r"\d{6}", p):
         month = int(p[:2])
@@ -68,6 +69,7 @@ def build_gstr1_json(
     gstin: str, 
     period: Optional[str] = None
 ) -> tuple[dict, list[str]]:
+    """Build a supported GSTR-1 JSON payload and accompanying preparation notes."""
     gstin = (gstin or "").strip().upper()
     if not is_valid_gstin(gstin, check_checksum=False):
         raise ValueError(f"{gstin!r} is not a valid GSTIN.")
@@ -297,6 +299,7 @@ def build_gstr1_json(
 
 
 def validate_gstr1_json(payload: dict) -> list[str]:
+    """Return validation errors found in a generated GSTR-1 JSON payload."""
     problems: list[str] = []
     if not is_valid_gstin(payload.get("gstin"), check_checksum=False):
         problems.append("gstin is not a valid GSTIN")

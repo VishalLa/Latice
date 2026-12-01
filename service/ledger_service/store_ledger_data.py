@@ -16,7 +16,7 @@ from database import (
 )
 from ledger import TDSEngine
 
-from ..helper import _log_db_errors, fy_label_for_date
+from ..utils.helper import _log_db_errors, fy_label_for_date
 
 
 class PushLedgerData:
@@ -56,6 +56,7 @@ class PushLedgerData:
         deductee_name: str,
         financial_year: str,
         tds_engine: TDSEngine,
+        deductee_key: Optional[str] = None,
     ) -> None:
         """
         Load this deductee's running totals (all sections, this user,
@@ -67,15 +68,19 @@ class PushLedgerData:
         """
 
         def _op(session: Session) -> None:
-            key = deductee_name.lower().strip()
+            new_key = deductee_key or tds_engine.deductee_key(deductee_name)
+            legacy_key = tds_engine.legacy_deductee_key(deductee_name)
             rows: List[TDSAggregateModel] = session.query(TDSAggregateModel).filter(
                 TDSAggregateModel.user_id == user_id,
-                TDSAggregateModel.deductee_key == key,
+                TDSAggregateModel.deductee_key.in_({new_key, legacy_key}),
                 TDSAggregateModel.financial_year == financial_year,
             ).all()
 
             for row in rows:
-                tds_engine._aggregates[(row.deductee_key, row.section_code)] = row.running_gross
+                slot = (new_key, row.section_code)
+                tds_engine._aggregates[slot] = max(
+                    tds_engine._aggregates.get(slot, 0.0), row.running_gross
+                )
 
         self.db_manager.run(_op)
 

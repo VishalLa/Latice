@@ -1,3 +1,11 @@
+"""Build GSTR-3B liability, ITC, payment, and review workings.
+
+The builder combines GSTR-1 outward liability with purchase-book/GSTR-2B
+reconciliation, opening credit, prior ITC ledger decisions, and payment data.
+Its output is a set of draft workings; filing and ledger commitment are handled
+by the service layer.
+"""
+
 from __future__ import annotations
 
 import re
@@ -63,6 +71,7 @@ def _hint_text(text: str) -> str:
     return " " + re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip() + " "
 
 def set_off(liability: dict[str, float], credit: dict[str, float]) -> dict:
+    """Apply available GST credits to liabilities using statutory set-off order."""
     L = {h: _d(liability.get(h, 0)) for h in HEADS}
     C = {h: _d(credit.get(h, 0)) for h in HEADS}
     flows: list[dict] = []
@@ -94,6 +103,13 @@ def set_off(liability: dict[str, float], credit: dict[str, float]) -> dict:
     }
 
 class GSTR3BBuilder:
+    """Calculate GSTR-3B tables and explain the decisions behind each amount.
+
+    ``gstr1`` supplies outward-supply liability. ``books`` and optional
+    ``recon`` supply inward purchase and GSTR-2B data. Options control
+    uncertain ITC, opening credit, reversals, Rule 86B, and automatic reclaim.
+    ``build`` returns tables, decisions, payment calculations, and warnings.
+    """
 
     def __init__(
         self,
@@ -113,6 +129,7 @@ class GSTR3BBuilder:
         payments_by_bill: Optional[dict] = None,
         auto_reclaim: bool = False,
     ) -> None:
+        """Store source data and filing options for one reporting period."""
         self.gstr1 = gstr1
         self.gstr2b_reconciler = GSTR2BReconciler()
         self.books = books
@@ -774,6 +791,7 @@ class GSTR3BBuilder:
         }
 
     def build(self) -> dict:
+        """Calculate and return the complete GSTR-3B workings dictionary."""
         warnings: list[str] = []
         all_docs   = self._book_docs()
         docs       = [d for d in all_docs if self._in_period(d)]

@@ -49,4 +49,34 @@ def generate_gstr1(
         )
     except Exception as exc:
         raise self.retry(exc=exc, countdown=10)
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=3,
+    name="tasks.generate_gstr3b"
+)
+def generate_gstr3b(
+    self,
+    user_id: str,
+    period_label: str,
+    period_start: str,   
+    period_end: str,     
+    gstr2b: Optional[Dict[str, Any]] = None,
+    options: Optional[Dict[str, Any]] = None,
+    commit: bool = False,
+) -> Dict[str, Any]:
+    try:
+        return get_shared_run_bill().generate_gstr3b(
+            user_id=user_id,
+            period_label=period_label,
+            period_start=period_start,
+            period_end=period_end,
+            gstr2b=gstr2b,
+            options=options,
+            commit=commit,
+        )
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=10)
+
     

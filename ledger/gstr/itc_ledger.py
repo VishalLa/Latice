@@ -1,3 +1,10 @@
+"""Pure rules for aggregating input-tax-credit claim and reversal events.
+
+This module has no database access. It converts event histories into invoice
+states, detects Rule 37 reversals and reclaim candidates, and maps GSTR-3B
+builder decisions into persistent-event dictionaries.
+"""
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -29,6 +36,7 @@ def _add(a: dict, b: dict, sign: int = 1) -> dict[str, float]:
     return add_heads(a, {head: sign * float(b.get(head, 0) or 0) for head in HEADS})
 
 def net_state(events: Iterable[dict]) -> dict[str, dict]:
+    """Aggregate event history into the current state for each invoice key."""
     grouped: dict[str, list[dict]] = defaultdict(list)
     for e in events:
         if e.get("event") not in EVENT_TYPES:
@@ -80,6 +88,7 @@ def net_state(events: Iterable[dict]) -> dict[str, dict]:
     return out
 
 def claimed_map(events: Iterable[dict], exclude_period: Optional[str] = None) -> dict[str, str]:
+    """Map currently claimed invoice keys to their original claim period."""
     evs = [e for e in events if e.get("period_label") != exclude_period]
     return {
         k: v["claim_period"] or "earlier period" 
@@ -88,6 +97,7 @@ def claimed_map(events: Iterable[dict], exclude_period: Optional[str] = None) ->
     }
 
 def disallowed_map(events: Iterable[dict], exclude_period: Optional[str] = None) -> dict[str, str]:
+    """Map disallowed invoice keys to the recorded reason."""
     evs = [e for e in events if e.get("period_label") != exclude_period]
     return {
         k: v["disallow_reason"] or "disallowed" 
@@ -96,6 +106,7 @@ def disallowed_map(events: Iterable[dict], exclude_period: Optional[str] = None)
     }
 
 def signed_totals(events: Iterable[dict]) -> dict[str, float]:
+    """Sum net ledger credit, subtracting credit-note events from invoices."""
     total = _zero()
     for st in net_state(events).values():
         total = _add(total, st["net"], -1 if st["kind"] == "credit" else 1)
@@ -109,6 +120,11 @@ def rule37_scan(
     *,
     tolerance: float = 1.0,
 ) -> dict[str, Any]:
+    """Find claimed invoices requiring reversal under the 180-day payment rule.
+
+    Returns separate lists for amounts due for reversal and claims where payment
+    status is unknown. Payment records are keyed by the source bill ID.
+    """
     due: list[dict] = []
     unknown: list[dict] = []
     for st in states.values():
@@ -173,6 +189,7 @@ def reclaim_candidates(
     *,
     tolerance: float = 1.0,
 ) -> list[dict]:
+    """Find Rule 37-reversed invoices that are now paid in full and reclaimable."""
     out: list[dict] = []
     for st in states.values():
         if st["state"] != "reversed" or not st["rule37_reversed"] or st["kind"] != "invoice":
@@ -206,6 +223,7 @@ _ACTION_TO_EVENT = {
 }
 
 def events_from_decisions(decisions: list[dict], period_label: str) -> list[dict]:
+    """Convert GSTR-3B ITC decisions into event rows for ledger persistence."""
     events: list[dict] = []
     for d in decisions:
         action = d.get("action")

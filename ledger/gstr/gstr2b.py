@@ -1,3 +1,10 @@
+"""Parse GSTR-2B data and reconcile supplier documents with purchase books.
+
+Reconciliation output records matched, mismatched, probable, and unmatched
+documents; ITC availability and eligibility; prior claim/disallow state; and
+claim deadlines. It does not itself post a claim to the persistent ledger.
+"""
+
 from __future__ import annotations
 
 import re
@@ -20,7 +27,7 @@ from ..utils.helper import (
 
 
 class GSTR2BReconciler:
-    """Parse GSTR-2B data and reconcile it with inward purchase` bills."""
+    """Parse a GSTR-2B payload and compare it with normalized purchase bills."""
     
     _BLOCKED: list[tuple[str, str]] = [
         ("catering", "17(5)(b)(i) food, beverages, outdoor catering"),
@@ -61,6 +68,7 @@ class GSTR2BReconciler:
         books: Optional[List[dict]] = None, 
         gstr2b: Optional[Gstr2b] = None
     ) -> None:
+        """Set the books and parsed return to use in subsequent reconciliation."""
         self.books = books or []
         self.gstr2b = gstr2b
 
@@ -72,6 +80,11 @@ class GSTR2BReconciler:
         claimed: Optional[Dict[str, str]] = None, 
         disallowed: Optional[Dict[str, str]] = None,
     ) -> dict:
+        """Reconcile the configured books against the configured GSTR-2B data.
+
+        ``as_on`` controls deadline calculations. ``claimed`` and ``disallowed``
+        map invoice keys to prior-period ledger status/reason.
+        """
         if self.gstr2b is None:
             raise ValueError("A parsed GSTR-2B return is required for reconciliation.")
         return self._reconcile(
@@ -104,6 +117,11 @@ class GSTR2BReconciler:
         return str(value).strip().upper() in ("Y", "YES", "TRUE", "1")
 
     def parse_gstr2b(self, payload: dict) -> Gstr2b:
+        """Convert supported GSTN-style JSON into the typed GSTR-2B model.
+
+        Unsupported sections are reported in ``skipped`` and warnings rather
+        than treated as reconciled documents.
+        """
         if not isinstance(payload, dict):
             raise ValueError("GSTR-2B payload must be a JSON object.")
         

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
+import re
 from calendar import monthrange
 from datetime import date
-from typing import Dict, List, Optional, Tuple
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+from typing import Dict, List, Optional, Tuple, NamedTuple
 
 from schema import (
     Account,
@@ -18,10 +21,114 @@ from schema import (
     TDSRegister,
     TDSSection,
     TDS_SECTIONS,
-    TDSStatus,
-    TDSResult
+    TDSResult,
+    section_on
 )
-from .helper import _safe, parse_indian_date
+from .utils.helper import _safe, _parse_date, _d
+from .utils.identity import (
+    deductee_type_from_pan,
+    is_valid_gstin,
+    is_valid_pan,
+    pan_from_gstin
+)
+
+logger = logging.getLogger(__name__)
+_TAXED_SUFFIX = "~T"
+_PLACEHOLDER_PAN = ("", "PANNOTAVBL")
+
+def _round_rupee(amount: Decimal) -> Decimal:
+    return amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+def _money(amount: Decimal) -> float:
+    return float(amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+def _fy_label(d: date) -> str:
+    year = d.year if d.month >= 4 else d.year - 1
+    return f"{year}-{str(year + 1)[-2:]}"
+
+
+class DeducteeIdentity(NamedTuple):
+    name:          str
+    pan:           Optional[str]        
+    pan_source:    Optional[str]         
+    deductee_type: DeducteeType
+    gstin:         Optional[str]          
+    key:           str                 
+    warnings:      Tuple[str, ...] = ()
+    
+
+class _Decision(NamedTuple):
+    applies:       bool
+    taxable_base:  Decimal   
+    crossed_now:   bool        
+    catch_up:      bool   
+    
+    
+def _normalise_name(name: str) -> str:
+    text = (name or "").lower()
+    text = re.sub(r"\bm\s*/\s*s\b", " ", text)       
+    text = re.sub(r"\bmessrs\b", " ", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    
+    tokens = []
+    for tok in text.split():
+        tokens.append({
+            "pvt": "private", 
+            "ltd": "limited", 
+            "co": "company"
+        }.get(tok, tok))
+    return " ".join(tokens)
+
+
+def _decide(
+    section:        TDSSection,
+    running_before: Decimal,
+    taxed_before:   Decimal,
+    base:           Decimal,
+) -> _Decision:
+    single_limit = _d(section.threshold_single)
+    agg_limit    = _d(section.threshold_aggregate)
+    running_after = running_before + base
+
+    if section.excess_over_threshold_only:
+        above = max(running_after - agg_limit, Decimal("0"))
+        taxable = max(above - taxed_before, Decimal("0"))
+        return _Decision(
+            applies = taxable > 0, 
+            taxable_base = taxable, 
+            crossed_now = running_before <= agg_limit < running_after, 
+            catch_up = False
+        )
+
+    single_hit = single_limit > 0 and base > single_limit
+    agg_hit    = agg_limit > 0 and running_after > agg_limit
+    unlimited  = single_limit == 0 and agg_limit == 0
+
+    if not (single_hit or agg_hit or unlimited):
+        return _Decision(
+            applies = False, 
+            taxable_base = base, 
+            crossed_now = False, 
+            catch_up = False
+        )
+
+    crossed_now = agg_hit and running_before <= agg_limit
+    if agg_hit and section.catch_up_on_aggregate:
+        # Deduct on everything not yet taxed, including this payment.
+        taxable = running_after - taxed_before
+        return _Decision(
+            applies = True, 
+            taxable_base = taxable, 
+            crossed_now = crossed_now, 
+            catch_up = taxable > base
+        )
+
+    return _Decision(
+        applies = True, 
+        taxable_base = base, 
+        crossed_now = crossed_now, 
+        catch_up = False
+    )
 
 
 class TDSEngine:
@@ -106,6 +213,16 @@ class TDSEngine:
         ("fd interest",         "194A_bank"),
         ("deposit interest",    "194A_bank"),
         ("interest",            "194A"),
+        
+        ("partner remuneration",  "194T"),
+        ("partners remuneration", "194T"),
+        ("partner salary",        "194T"),
+        ("partners salary",       "194T"),
+        ("partner commission",    "194T"),
+        ("partner bonus",         "194T"),
+        ("interest to partner",   "194T"),
+        ("interest on partner",   "194T"),
+        ("partner interest",      "194T"),
     ]
 
     # NSDL deductee type codes for Form 26Q
@@ -117,18 +234,101 @@ class TDSEngine:
 
     def __init__(
         self,
-        financial_year: str = "2025-26",
+        financial_year: Optional[str] = None,
         deductor_tan:   Optional[str] = None,
         deductor_name:  Optional[str] = None,
+        trust_unverified_gstin: bool = False,
     ) -> None:
-        self.financial_year = financial_year
+        self.financial_year = financial_year or _fy_label(date.today())
         self.deductor_tan   = deductor_tan
         self.deductor_name  = deductor_name
+        self.trust_unverified_gstin = trust_unverified_gstin
 
         self._entries: List[TDSEntry] = []
 
         # Aggregate tracker: (deductee_name, section_code) → cumulative gross paid
         self._aggregates: Dict[Tuple[str, str], float] = {}
+        
+        
+    @staticmethod
+    def deductee_key(name: str, pan: Optional[str] = None) -> str:
+        if pan and is_valid_pan(pan):
+            return f"PAN:{pan.strip().upper()}"
+        return f"NAME:{_normalise_name(name)}"
+    
+    @staticmethod
+    def legacy_deductee_key(name: str) -> str:
+        return (name or "").lower().strip()
+    
+    
+    def resolve_identity(
+        self,
+        bill:           Optional[dict] = None,
+        *,
+        name:           Optional[str] = None,
+        deductee_pan:   Optional[str] = None,
+        deductee_type:  DeducteeType  = DeducteeType.UNKNOWN,
+        deductee_gstin: Optional[str] = None
+    ) -> DeducteeIdentity:
+        bill = bill or {}
+        warnings: List[str] = []
+        vendor = name or bill.get("vendor_name") or "Unknown Vendor"
+        raw_pan = (deductee_pan or bill.get("deductee_pan") or bill.get("vendor_pan") or bill.get("pan")).strip().upper()
+        gstin = (deductee_gstin or bill.get("deductee_gstin") or bill.get("vendor_gstin") or "").strip().upper()
+        pan: Optional[str] = None
+        source: Optional[str] = None
+        used_gstin: Optional[str] = None
+        
+        if raw_pan and raw_pan not in _PLACEHOLDER_PAN:
+            if is_valid_pan(raw_pan):
+                pan, source = raw_pan, "supplied"
+            else:
+                warnings.append(f"PAN '{raw_pan}' for '{vendor}' is not a valid PAN format.")
+                
+        if gstin:
+            derived = pan_from_gstin(
+                gstin = gstin, 
+                require_checksum = not self.trust_unverified_gstin
+            )
+            if derived is None:
+                if is_valid_gstin(
+                    gstin=gstin, 
+                    check_checksum=False
+                ):
+                    warnings.append(
+                        f"GSTIN '{gstin}' for '{vendor}' fails its checksum (likely an OCR "
+                        f"misread) — PAN not derived from it."
+                    )
+                else:
+                    warnings.append(f"GSTIN '{gstin}' for '{vendor}' is not a valid GSTIN.")
+            elif pan is None:
+                pan, source, used_gstin = derived, "gstin", gstin
+            elif pan != derived:
+                warnings.append(
+                    f"PAN {pan} for '{vendor}' does not match the PAN inside GSTIN {gstin} "
+                    f"({derived}); using the supplied PAN."
+                )
+            else:
+                used_gstin = gstin
+        
+        dtype = deductee_type
+        if pan:
+            from_pan = deductee_type_from_pan(pan)
+            if dtype not in (DeducteeType.UNKNOWN, from_pan):
+                warnings.append(
+                    f"Deductee type '{dtype.value}' for '{vendor}' conflicts with PAN {pan}; "
+                    f"using '{from_pan.value}' from the PAN."
+                )
+            dtype = from_pan
+            
+        return DeducteeIdentity(
+            name=vendor,
+            pan=pan,
+            deductee_type=dtype,
+            gstin=used_gstin,
+            key=self.deductee_key(vendor, pan),
+            warnings=tuple(warnings)
+        )
 
 
     def detect_section(
@@ -141,12 +341,20 @@ class TDSEngine:
         Scans the keyword table in _KEYWORD_SECTION_MAP.
         Returns the section code string (e.g. "194J_b") or None.
         """
-        text = description.lower()
-        for keyword, section_code in self._KEYWORD_SECTION_MAP:
-            if keyword in text:
-                return section_code
+        text = re.sub(r"[^a-z0-9]+", " ", (description or "").lower()).strip()
+        if not text:
+            return None
+        
+        best: Optional[Tuple[int, int, str]] = None
+        for order, (keyword, section_code) in enumerate(self._KEYWORD_SECTION_MAP):
+            kw = re.sub(r"[^a-z0-9]+", " ", keyword.lower()).strip()
+            pattern = r"(?<![a-z0-9])" + re.escape(kw) + r"(?:e?s)?(?![a-z0-9])"
+            if re.search(pattern, text):
+                candidate = (len(kw), -order, section_code)
+                if best is None or candidate > best:
+                    best = candidate
 
-        return None
+        return best[2] if best else None
 
 
     @staticmethod
@@ -165,78 +373,34 @@ class TDSEngine:
         if not section:
             return False
 
-        agg_key = (deductee_name.lower().strip(), section_code)
-        running = aggregates.get(agg_key, 0.0)
-
-        if section.threshold_single > 0 and gross_amount <= section.threshold_single:
-            if running + gross_amount <= section.threshold_aggregate:
-                return False
-
-        if section.threshold_aggregate > 0 and (running + gross_amount) <= section.threshold_aggregate:
-            return False
-
-        return True
+        key = TDSEngine.deductee_key(deductee_name)
+        running = _d(aggregates.get((key, section_code), 0.0))
+        taxed = _d(aggregates.get((key, section_code + _TAXED_SUFFIX), 0.0))
+        return _decide(
+            section=section, 
+            running_before=running, 
+            taxed_before=taxed, 
+            base=_d(gross_amount)
+        ).applies
 
 
-    def _check_thresholds(
+    def _commit_aggregate(
         self,
-        section_code:  str,
-        deductee_name: str,
-        gross_amount:  float,
-        tds_base:      float,
-        entry_date:    date,
-    ) -> Tuple[bool, Optional[str]]:
-        """
-        Check single-payment and aggregate thresholds.
-
-        Updates the running aggregate unconditionally (the gross is always
-        counted toward the annual limit, whether or not TDS is deducted).
-
-        Returns (applies: bool, warning: str | None).
-        """
-        section  = TDS_SECTIONS.get(section_code)
-        if not section:
-            return False, None
-
-        agg_key  = (deductee_name.lower().strip(), section_code)
-        running  = self._aggregates.get(agg_key, 0.0)
-        warning: Optional[str] = None
-
-        # Single-payment threshold check
-        single_ok = (
-            section.threshold_single == 0.0
-            or gross_amount > section.threshold_single
+        key:          str,
+        section_code: str,
+        base:         Decimal,
+        taxed_base:   Decimal
+    ) -> None:
+        agg_key = (key, section_code)
+        taxed_key = (key, section_code + _TAXED_SUFFIX)
+        self._aggregates[agg_key] = _money(
+            _d(self._aggregates.get(agg_key, 0.0)) + base
         )
-
-        # Aggregate threshold check
-        new_running = running + gross_amount
-        if section.threshold_aggregate > 0:
-            if new_running <= section.threshold_aggregate:
-                # Not crossed yet
-                self._aggregates[agg_key] = new_running
-                return False, None
-            elif running <= section.threshold_aggregate:
-                # Crossed for the first time with this payment
-                warning = (
-                    f"Section {section_code}: Aggregate threshold "
-                    f"₹{section.threshold_aggregate:,.0f} crossed for "
-                    f"'{deductee_name}'. Running total: "
-                    f"₹{new_running:,.2f}. Review prior payments — "
-                    f"TDS may have been missed on earlier transactions."
-                )
-
-        # Update aggregate
-        self._aggregates[agg_key] = new_running
-
-        applies = single_ok or (
-            section.threshold_single == 0.0 and section.threshold_aggregate == 0.0
-        )
-        # If neither threshold type applies, TDS always applies
-        if section.threshold_single == 0.0 and section.threshold_aggregate == 0.0:
-            applies = True
-
-        return applies, warning
-
+        
+        if taxed_base > 0:
+            self._aggregates[taxed_base] = _money(
+                _d(self._aggregates.get(taxed_key, 0.0)) + taxed_base
+            )
 
     def _compute_tds_base(
         self,
@@ -255,14 +419,16 @@ class TDSEngine:
         Otherwise (section.tds_on_gst == True), TDS base = gross including GST.
         """
         if section.tds_on_gst:
-            return round(grand, 2)
+            return _money(_d(grand))
 
-        gst_total = cgst + sgst + igst
-        if taxable > 0:
-            return round(taxable, 2)
-        # Fall back: strip GST from grand
-        derived_taxable = round(grand - gst_total, 2)
-        return max(derived_taxable, grand)   # if no GST info, use grand
+        gst_total = _d(cgst) + _d(sgst) + _d(igst)
+        if _d(taxable) > 0:
+            return _money(_d(taxable))
+        
+        if gst_total > 0 and _d(grand) > gst_total:
+            return _money(_d(grand) - gst_total)
+        
+        return _money(_d(grand))
 
 
     def _compute_rate(
@@ -282,9 +448,10 @@ class TDSEngine:
         else:
             base_rate = section.rate_others
 
-        pan_missing = not pan or pan.strip().upper() in ("", "PANNOTAVBL")
-        if pan_missing and base_rate < self._SECTION_206AA_RATE:
-            return self._SECTION_206AA_RATE, True
+        if not is_valid_pan(pan):
+            floor = section.rate_no_pan if section.rate_no_pan is not None else self._SECTION_206AA_RATE
+            if base_rate < floor:
+                return floor, True
         return base_rate, False
 
     
@@ -328,7 +495,7 @@ class TDSEngine:
         # Identify the credit line to split — the one with the largest amount
         credit_lines = [l for l in original.lines if l.dr_cr == DrCr.CREDIT]
         if not credit_lines:
-            print(
+            logger.warning(
                 "_inject_tds_into_entry: no credit lines found in entry %s — "
                 "TDS Payable line appended without reducing any credit.",
                 original.entry_id,
@@ -382,6 +549,171 @@ class TDSEngine:
                 new_lines.append(line)
 
         return _rebuild_entry(original, new_lines)
+    
+    
+    @staticmethod
+    def _no_tds(
+        journal_entry: Optional[JournalEntry], 
+        warnings: List[str]
+    ) -> TDSResult:
+        return TDSResult(
+            journal_entry = journal_entry,
+            tds_entry     = None,
+            tds_applied   = False,
+            warnings      = warnings
+        )
+        
+    
+    def _apply(
+        self,
+        *,
+        section_code:  str,
+        identity:      DeducteeIdentity,
+        gross:         float,
+        base:          float,
+        entry_date:    date,
+        journal_entry: Optional[JournalEntry],
+        inv_no:        str,
+        warnings:      List[str]
+    ) -> TDSResult:
+        section = section_on(section_code, entry_date)
+        if section is None:
+            if TDS_SECTIONS.get(section_code) is None:
+                warnings.append(f"Unknown TDS section '{section_code}' — TDS skipped.")
+            else:
+                warnings.append(
+                    f"Section {section_code} was not in force on "
+                    f"{entry_date.strftime('%d-%m-%Y')} — TDS skipped."
+                )
+            return self._no_tds(journal_entry, warnings)
+        
+        warnings.extend(identity.warnings)
+        if _fy_label(entry_date) != self.financial_year:
+            warnings.append(
+                f"Bill dated {entry_date.strftime('%d-%m-%Y')} belongs to FY "
+                f"{_fy_label(entry_date)} but this engine is for FY {self.financial_year}; "
+                f"threshold totals may be wrong."
+            )
+            
+        vendor = identity.name
+        key = identity.key
+        base_d = _d(base)
+        gross_d = _d(gross)
+        
+        running_before = _d(self._aggregates.get((key, section_code), 0.0))
+        taxed_before = _d(self._aggregates.get((key, section_code + _TAXED_SUFFIX)), 0.0)
+        decision = _decide(
+            section=section,
+            running_before=running_before,
+            taxed_before=taxed_before,
+            base=base_d
+        )
+        
+        if decision.crossed_now and decision.applies:
+            untaxed_earlier = running_before - taxed_before
+            if decision.catch_up:
+                warnings.append(
+                    f"Section {section_code}: aggregate threshold "
+                    f"₹{section.threshold_aggregate:,.0f} crossed for '{vendor}'. TDS is "
+                    f"computed on the cumulative ₹{decision.taxable_base:,.2f}, including "
+                    f"earlier payments."
+                )
+            elif section.excess_over_threshold_only:
+                warnings.append(
+                    f"Section {section_code}: ₹{section.threshold_aggregate:,.0f} crossed for "
+                    f"'{vendor}'; TDS applies only to the amount above the limit."
+                )
+            elif untaxed_earlier > 0:
+                warnings.append(
+                    f"Section {section_code}: aggregate threshold "
+                    f"₹{section.threshold_aggregate:,.0f} crossed for '{vendor}'. TDS applies "
+                    f"from this payment onward; earlier payments (₹{untaxed_earlier:,.2f}) were "
+                    f"not taxed. Confirm the retrospective treatment with your CA."
+                )
+                
+        if not decision.applies:
+            self._commit_aggregate(
+                key=key,
+                section_code=section_code,
+                base=base_d,
+                taxed_base=Decimal("0")
+            )
+            return self._no_tds(
+                journal_entry=journal_entry,
+                warnings=warnings
+            )
+            
+        rate, enhanced_206aa = self._compute_rate(
+            section=section,
+            deductee_type=identity.deductee_type,
+            pan=identity.pan
+        )
+        if enhanced_206aa:
+            warnings.append(
+                f"Section 206AA: no valid PAN for '{vendor}'. TDS rate raised to {rate}%."
+            )
+            
+        tds_computed = _round_rupee(decision.taxable_base * _d(rate) / Decimal("100"))
+        tds = tds_computed
+        gross_cap = gross_d.quantize(Decimal("1"), rounding=ROUND_DOWN)
+        if tds > gross_cap:
+            tds = gross_cap
+            warnings.append(
+                f"TDS ₹{tds_computed:,.0f} exceeds this payment (₹{gross_d:,.2f}); capped at "
+                f"the payment amount. The shortfall must be recovered from later payments."
+            )
+        
+        taxed_base = decision.taxable_base
+        if tds_computed > 0 and tds != tds_computed:
+            taxed_base = decision.taxable_base * tds / tds_computed
+            
+        net_payment = _money(gross_d = tds)
+        
+        tds_entry = TDSEntry(
+            section_code         = section_code,
+            deductee_name        = vendor,
+            gross_amount         = float(gross_d),
+            tds_base             = _money(decision.taxable_base),
+            tds_rate             = rate,
+            tds_amount           = float(tds),
+            net_payment          = net_payment,
+            date                 = entry_date,
+            deductee_pan         = identity.pan,
+            deductee_type        = identity.deductee_type,
+            deductee_gstin       = identity.gstin,
+            source_journal_id    = journal_entry.entry_id if journal_entry else None,
+            invoice_number       = inv_no,
+            rate_enhanced_206aa  = enhanced_206aa,
+        )
+        self._entries.append(tds_entry)
+        self._commit_aggregate(
+            key=key, 
+            section_code=section_code, 
+            base=base_d, 
+            taxed_base=taxed_base
+        )
+        logger.info(
+            "TDS entry created: %s | %s | base ₹%s @ %s%% = ₹%s",
+            tds_entry.entry_id, section_code, decision.taxable_base, rate, tds,
+        )
+        
+        modified_entry = journal_entry
+        if journal_entry is not None:
+            modified_entry = self._inject_tds_into_entry(
+                original=journal_entry, 
+                tds_amount=float(tds), 
+                net_payment=net_payment, 
+                vendor=vendor, 
+                section_code=section_code, 
+                inv_no=inv_no
+            )
+
+        return TDSResult(
+            journal_entry = modified_entry,
+            tds_entry     = tds_entry,
+            tds_applied   = True,
+            warnings      = warnings,
+        )
 
 
     def process_bill(
@@ -422,7 +754,7 @@ class TDSEngine:
         warnings:  List[str] = []
         vendor     = bill.get("vendor_name") or "Unknown Vendor"
         inv_no     = bill.get("invoice_number") or ""
-        entry_date = parse_indian_date(bill.get("invoice_date"))
+        entry_date = _parse_date(bill.get("invoice_date")) or date.today()
         grand      = _safe(bill.get("grand_total"))
         taxable    = _safe(bill.get("taxable_amount") or bill.get("subtotal"))
         cgst       = _safe(bill.get("cgst_amount"))
@@ -441,23 +773,11 @@ class TDSEngine:
         section_code = tds_section or self.detect_section(description)
         if not section_code:
             # No TDS applicable
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = [],
+            return self._no_tds(
+                journal_entry=journal_entry, 
+                warnings=[]
             )
-
-        section = TDS_SECTIONS.get(section_code)
-        if not section:
-            warnings.append(f"Unknown TDS section '{section_code}' — TDS skipped.")
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = warnings,
-            )
-
+            
         # Section 192 — salary; slab-based, cannot auto-calculate
         if section_code == "192":
             warnings.append(
@@ -465,82 +785,46 @@ class TDSEngine:
                 "TDS on salaries is slab-based and must be computed manually. "
                 "No TDS entry was created — record it via a manual journal entry."
             )
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = warnings,
+            return self._no_tds(
+                journal_entry=journal_entry, 
+                warnings=warnings
+            )
+        
+        section = TDS_SECTIONS.get(section_code)
+        if not section:
+            warnings.append(f"Unknown TDS section '{section_code}' — TDS skipped.")
+            return self._no_tds(
+                journal_entry=journal_entry,
+                warnings=warnings
             )
 
+
+        identity = self.resolve_identity(
+            bill=bill,
+            deductee_pan=deductee_pan,
+            deductee_type=deductee_type,
+            deductee_gstin=deductee_gstin
+        )
         # Compute TDS base
-        tds_base = self._compute_tds_base(section, grand, taxable, cgst, sgst, igst)
+        tds_base = self._compute_tds_base(
+            section=section, 
+            grand=grand, 
+            taxable=taxable, 
+            cgst=cgst, 
+            sgst=sgst, 
+            igst=igst
+        )
 
-        # Check thresholds
-        applies, agg_warning = self._check_thresholds(
+        return self._apply(
             section_code=section_code, 
-            deductee_name=vendor, 
-            gross_amount=grand, 
-            tds_base=tds_base, 
-            entry_date=entry_date
+            identity=identity, 
+            gross=grand, 
+            base=tds_base,
+            entry_date=entry_date, 
+            journal_entry=journal_entry, 
+            inv_no=inv_no,
+            warnings=warnings,
         )
-        if agg_warning:
-            warnings.append(agg_warning)
-        if not applies:
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = warnings,
-            )
-
-        # Determine rate (Section 206AA if no PAN)
-        rate, enhanced_206aa = self._compute_rate(section, deductee_type, deductee_pan)
-        if enhanced_206aa:
-            warnings.append(
-                f"Section 206AA: PAN not available for '{vendor}'. "
-                f"TDS rate raised to {rate}%."
-            )
-
-        tds_amount  = round(tds_base * rate / 100)   # rounded to nearest rupee per IT rules
-        net_payment = round(grand - tds_amount, 2)
-
-        # Build TDSEntry
-        tds_entry = TDSEntry(
-            section_code         = section_code,
-            deductee_name        = vendor,
-            gross_amount         = grand,
-            tds_base             = tds_base,
-            tds_rate             = rate,
-            tds_amount           = tds_amount,
-            net_payment          = net_payment,
-            date                 = entry_date,
-            deductee_pan         = deductee_pan,
-            deductee_type        = deductee_type,
-            deductee_gstin       = deductee_gstin,
-            source_journal_id    = journal_entry.entry_id if journal_entry else None,
-            invoice_number       = inv_no,
-            rate_enhanced_206aa  = enhanced_206aa,
-        )
-        self._entries.append(tds_entry)
-        print(
-            "TDS entry created: %s | %s | ₹%s @ %s%% = ₹%s",
-            tds_entry.entry_id, section_code, grand, rate, tds_amount,
-        )
-
-        # Modify journal entry if one was provided
-        modified_entry = journal_entry
-        if journal_entry is not None:
-            modified_entry = self._inject_tds_into_entry(
-                journal_entry, tds_amount, net_payment, vendor, section_code, inv_no
-            )
-
-        return TDSResult(
-            journal_entry = modified_entry,
-            tds_entry     = tds_entry,
-            tds_applied   = True,
-            warnings      = warnings,
-        )
-
 
     def process_manual_entry(
         self,
@@ -585,84 +869,38 @@ class TDSEngine:
                 "Section 192 (Salary) — slab-based TDS cannot be auto-calculated. "
                 "No TDS entry was created."
             )
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = warnings,
+            return self._no_tds(
+                journal_entry=journal_entry,
+                warnings=warnings
             )
 
-        section = TDS_SECTIONS.get(section_code)
-        if not section:
+        if TDS_SECTIONS.get(section_code) is None:
             warnings.append(f"Unknown TDS section '{section_code}' — TDS skipped.")
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = warnings,
+            return self._no_tds(
+                journal_entry=journal_entry, 
+                warnings=warnings
             )
 
-        effective_tds_base = tds_base if tds_base is not None else gross_amount
-
-        # Threshold check
-        applies, agg_warning = self._check_thresholds(
-            section_code=section_code, 
-            deductee_name=deductee_name, 
-            gross_amount=gross_amount, 
-            tds_base=effective_tds_base, 
-            entry_date=entry_date
+        identity = self.resolve_identity(
+            entry_dict, 
+            name=deductee_name, 
+            deductee_pan=deductee_pan,
+            deductee_type=deductee_type, 
+            deductee_gstin=deductee_gstin,
         )
-        if agg_warning:
-            warnings.append(agg_warning)
-        if not applies:
-            return TDSResult(
-                journal_entry = journal_entry,
-                tds_entry     = None,
-                tds_applied   = False,
-                warnings      = warnings,
-            )
-
-        rate, enhanced_206aa = self._compute_rate(section, deductee_type, deductee_pan)
-        if enhanced_206aa:
-            warnings.append(
-                f"Section 206AA: PAN not available for '{deductee_name}'. "
-                f"TDS rate raised to {rate}%."
-            )
-
-        tds_amount  = round(effective_tds_base * rate / 100)
-        net_payment = round(gross_amount - tds_amount, 2)
-
+        effective_base = tds_base if tds_base is not None else gross_amount
         inv_no = entry_dict.get("invoice_number") or entry_dict.get("narration") or ""
 
-        tds_entry = TDSEntry(
-            section_code         = section_code,
-            deductee_name        = deductee_name,
-            gross_amount         = gross_amount,
-            tds_base             = effective_tds_base,
-            tds_rate             = rate,
-            tds_amount           = tds_amount,
-            net_payment          = net_payment,
-            date                 = entry_date,
-            deductee_pan         = deductee_pan,
-            deductee_type        = deductee_type,
-            deductee_gstin       = deductee_gstin,
-            source_journal_id    = journal_entry.entry_id,
-            invoice_number       = inv_no,
-            rate_enhanced_206aa  = enhanced_206aa,
+        return self._apply(
+            section_code=section_code, 
+            identity=identity, 
+            gross=gross_amount,
+            base=effective_base, 
+            entry_date=entry_date, 
+            journal_entry=journal_entry,
+            inv_no=inv_no, 
+            warnings=warnings,
         )
-        self._entries.append(tds_entry)
-
-        modified_entry = self._inject_tds_into_entry(
-            journal_entry, tds_amount, net_payment, deductee_name, section_code, inv_no
-        )
-
-        return TDSResult(
-            journal_entry = modified_entry,
-            tds_entry     = tds_entry,
-            tds_applied   = True,
-            warnings      = warnings,
-        )
-
     
     def tds_deposit_entry(
         self,
@@ -760,15 +998,14 @@ class TDSEngine:
         """
         for tds_e in self._entries:
             if tds_e.entry_id == entry_id:
-                # TDSEntry is a dataclass (not frozen) so direct assignment works
-                object.__setattr__(tds_e, "deposit_date",    deposit_date)
-                object.__setattr__(tds_e, "challan_bsr_code", challan_bsr)
-                object.__setattr__(tds_e, "challan_serial",   challan_serial)
-                object.__setattr__(tds_e, "challan_date",     challan_date or deposit_date)
-                print("TDS entry %s marked as deposited on %s.", entry_id, deposit_date)
+                tds_e.deposit_date      = deposit_date
+                tds_e.challan_bsr_code  = challan_bsr
+                tds_e.challan_serial    = challan_serial
+                tds_e.challan_date      = challan_date or deposit_date
+                logger.info("TDS entry %s marked as deposited on %s.", entry_id, deposit_date)
                 return True
 
-        print("mark_deposited: entry_id '%s' not found in register.", entry_id)
+        logger.warning("mark_deposited: entry_id '%s' not found in register.", entry_id)
         return False
 
     

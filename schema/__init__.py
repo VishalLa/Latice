@@ -32,6 +32,8 @@ from .bank_rec_schema import (
 )
 
 from .tds_schema import (
+    Doc2B,
+    Gstr2b,
     DeducteeType,
     TDSStatus,
     TDSSection,
@@ -40,7 +42,8 @@ from .tds_schema import (
     TDSRegister,
     Form26QLine,
     Form26Q,
-    TDSResult
+    TDSResult,
+    section_on
 )
 
 from .ai_schema import(
@@ -86,6 +89,10 @@ __all__ = [
     "RecognizedPattern",
     
 
+    # Tax return schemas
+    "Doc2B",
+    "Gstr2b",
+
     # TDS
     "DeducteeType",
     "TDSStatus",
@@ -96,6 +103,7 @@ __all__ = [
     "Form26QLine",
     "Form26Q",
     "TDSResult",
+    "section_on",
 
     # AI schemas
     "AI1to1Match",

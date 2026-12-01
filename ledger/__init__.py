@@ -9,7 +9,7 @@ from .ledger import LedgerBuilder, build_ledger
 from .opening_balances import load_opening_balances
 from .journal import JournalBuilder
 from .tds import TDSEngine
-from .gstr1 import GSTR1Builder
+from .gstr import GSTR1Builder, GSTR2BReconciler, GSTR3BBuilder
 
 from schema import DeducteeType, Form26Q, JournalEntry, DrCr, TrialBalance
 
@@ -23,6 +23,8 @@ __all__ = [
     "JournalBuilder",
     "TDSEngine",
     "GSTR1Builder",
+    "GSTR2BReconciler",
+    "GSTR3BBuilder",
 ]
 
 

@@ -14,7 +14,7 @@ from schema import (
     COA
 )
 
-from .helper import parse_indian_date, _safe
+from .utils.helper import _parse_date, _safe
 
 
 #  ACCOUNT RESOLVER — maps name strings to Account objects
@@ -145,7 +145,7 @@ def _build_manual_entry(entry_dict: dict) -> Optional[JournalEntry]:
     narration    = entry_dict.get("narration", "Manual entry")
     lines_data   = entry_dict.get("lines", [])
 
-    entry_date = parse_indian_date(raw_date)
+    entry_date = _parse_date(raw_date) or date.today()
     lines: list[EntryLine] = []
 
     for ld in lines_data:
@@ -194,7 +194,7 @@ def load_opening_balances(
     period_start: Optional[date] = None
     raw_start = data.get("period_start", "")
     if raw_start:
-        period_start = parse_indian_date(raw_start)
+        period_start = _parse_date(raw_start) or date.today()
 
     entries: list[JournalEntry] = []
 

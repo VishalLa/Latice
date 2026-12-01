@@ -1,8 +1,8 @@
 """
-All data-structures for the TDS (Tax Deducted at Source) layer.
+Data structures for TDS and related tax-return processing.
 
-No business logic lives here — only pure dataclasses and the section
-registry that the engine reads from.
+No business logic lives here — only data models and the section registry
+that the engines read from. GSTR-2B records are included for reconciliation.
 
 Section registry  (FY 2025-26 rates)
 --------------------------------------
@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date as Date
+from decimal import Decimal, ROUND_HALF_UP
 from enum import Enum
 from typing import Dict, List, Optional
 
@@ -56,6 +57,46 @@ from pydantic import Field, field_validator
 
 from .base import SchemaBase
 from .journal_schema import JournalEntry
+
+
+class Doc2B(SchemaBase):
+    """One invoice or note reported in a supplier's GSTR-2B."""
+    kind:       str
+    section:    str
+    gstin:      str
+    name:       str
+    number:     str
+    date:       Optional[Date]
+    value:      float
+    taxable:    float
+    igst:       float
+    cgst:       float
+    sgst:       float
+    cess:       float
+    itc_available: bool
+    reason:     str = ""
+    reverse_charge: bool = False
+    pos:        Optional[str] = None
+    ims_status: str = ""
+
+    @property
+    def tax(self) -> float:
+        total = sum(
+            (
+                Decimal(str(value)) 
+                for value in (self.igst, self.cgst, self.sgst, self.cess)
+            ), Decimal("0")
+        )
+        return float(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+class Gstr2b(SchemaBase):
+    """Parsed GSTR-2B return and parser diagnostics."""
+    receiver_gstin: str = ""
+    period:         str = ""
+    docs:           List[Doc2B] = Field(default_factory=list)
+    skipped:        Dict[str, int] = Field(default_factory=dict)
+    warnings:       List[str] = Field(default_factory=list)
 
 
 class DeducteeType(Enum):
@@ -125,9 +166,19 @@ class TDSSection(SchemaBase):
     tds_on_gst:          bool   = False
     form:                str    = "26Q"
     due_day_month:       int    = 7
+    
+    rate_no_pan:         Optional[float] = None
+    
+    catch_up_on_aggregate: bool = True
+    
+    excess_over_threshold_only: bool = False
+    
+    effective_from:      Optional[Date] = None
+    
+    note:                str = ""
 
 
-TDS_SECTIONS: Dict[str, TDSSection] = {
+_BASE_SECTIONS: Dict[str, TDSSection] = {
 
     # Salary — slab-based; TDSEngine skips auto-calculation and logs a warning
     "192": TDSSection(
@@ -148,6 +199,7 @@ TDS_SECTIONS: Dict[str, TDSSection] = {
         rate_individual_huf = 10.0,
         rate_others         = 10.0,
         threshold_aggregate = 5_000.0,
+        note                ="Senior-citizen limit is higher (₹50,000 → ₹1,00,000 from FY 2025-26); not modelled.",
     ),
 
     # Interest — bank / post-office deposits
@@ -170,12 +222,14 @@ TDS_SECTIONS: Dict[str, TDSSection] = {
 
     # Contractors
     "194C": TDSSection(
-        code                = "194C",
-        description         = "Payment to contractor / sub-contractor",
-        rate_individual_huf = 1.0,
-        rate_others         = 2.0,
-        threshold_single    = 30_000.0,
-        threshold_aggregate = 75_000.0,
+        code                 = "194C",
+        description          = "Payment to contractor / sub-contractor",
+        rate_individual_huf  = 1.0,
+        rate_others          = 2.0,
+        threshold_single     = 30_000.0,
+        threshold_aggregate  = 100_000.0,
+        catch_up_on_aggregate=False,
+        note                 = "Practitioners differ on retroactive deduction when the ₹1 lakh limit is crossed; set catch_up_on_aggregate=True to be conservative.",
     ),
 
     # Insurance commission
@@ -185,6 +239,7 @@ TDS_SECTIONS: Dict[str, TDSSection] = {
         rate_individual_huf = 5.0,
         rate_others         = 5.0,
         threshold_aggregate = 15_000.0,
+        note                = "Company rate is higher than the individual rate; not modelled (firms are grouped with companies in DeducteeType).",
     ),
 
     # Commission / brokerage
@@ -232,6 +287,7 @@ TDS_SECTIONS: Dict[str, TDSSection] = {
         rate_individual_huf = 10.0,
         rate_others         = 10.0,
         threshold_aggregate = 30_000.0,
+        note                = "Director fees (non-salary) have NO threshold; not modelled.",
     ),
 
     # Purchase of goods (Section 194Q — buyer turnover > ₹10 Cr)
@@ -241,8 +297,84 @@ TDS_SECTIONS: Dict[str, TDSSection] = {
         rate_individual_huf = 0.1,
         rate_others         = 0.1,
         threshold_aggregate = 5_000_000.0,  # ₹50 lakh per seller per FY
+        excess_over_threshold_only=True,
+        note                = "Engine cannot check the ₹10 crore turnover condition; only apply when tds_section='194Q' is supplied explicitly.",
+    ),
+    
+    "194T": TDSSection(
+        code                = "194T",
+        description         = "Payment by a firm to a partner (salary, bonus, commission, interest)",
+        rate_individual_huf = 10.0, 
+        rate_others         = 10.0,
+        threshold_aggregate = 20_000.0,
+        effective_from      = Date(2025, 4, 1),
     ),
 }
+
+_AMENDMENTS: List[tuple] = [
+    (Date(2024, 10, 1), {
+        "194H": {"rate_individual_huf": 2.0, "rate_others": 2.0},
+    }),
+    (Date(2025, 4, 1), {
+        "194A":      {"threshold_aggregate": 10_000.0},
+        "194A_bank": {"threshold_aggregate": 50_000.0},
+        "194D":      {"threshold_aggregate": 20_000.0},
+        "194H":      {"threshold_aggregate": 20_000.0},
+        "194I_a":    {"threshold_aggregate": 600_000.0},
+        "194I_b":    {"threshold_aggregate": 600_000.0},
+        "194J_a":    {"threshold_aggregate": 50_000.0},
+        "194J_b":    {"threshold_aggregate": 50_000.0},
+    }),
+]
+
+def section_on(code: str, on: Optional[Date] = None) -> Optional[TDSSection]:
+    base = _BASE_SECTIONS.get(code)
+    if base is None:
+        return None
+    if (
+        on is not None and 
+        base.effective_from is not None and
+        on < base.effective_from
+    ):
+        return None
+    
+    updates: dict = {}
+    for effective, changes in _AMENDMENTS:
+        if on is None or on >= effective:
+            updates.update(changes.get(code, {}))
+    
+    return base.model_copy(update=updates) if updates else base
+
+
+TDS_SECTIONS: Dict[str, TDSSection] = {
+    code: section_on(code) for code in _BASE_SECTIONS  
+}
+
+NEW_ACT_EFFECTIVE = Date(2026, 4, 1)
+
+def act_regime(on: Date) -> str:
+    return "2025" if on >= NEW_ACT_EFFECTIVE else "1961"
+
+def return_form_name(on: Date) -> str:
+    return "Form 140" if act_regime(on) == "2025" else "Form 26Q"
+
+
+TDS_REVIEW_NOTES: List[str] = [
+    "194H rate: cut from 5% to 2% from 1 Oct 2024 per most sources; a few still show 5%.",
+    "194I rent: the Finance Act text is reported as ₹50,000 per month (or part of a month) "
+    "in some sources and ₹6,00,000 per year in others; the engine uses ₹6,00,000/year.",
+    "194C: whether crossing the ₹1 lakh annual limit triggers deduction on earlier payments "
+    "(catch_up_on_aggregate) is contested.",
+    "194D: company rate differs from the individual rate; firms are treated as 'others'.",
+    "194J: individuals/HUFs not subject to tax audit need not deduct; the engine has no "
+    "'deductor is audit-liable' flag.",
+    "Thresholds are compared on the GST-exclusive base (CBDT Circular 23/2017 logic), "
+    "not on the gross invoice value.",
+    "Income-tax Act 2025: section 393 table serials, numeric payment codes (1001–1067) and "
+    "Form 140 layout are NOT encoded; verify against the Income-tax Rules 2026.",
+    "Form 26Q deductee-type codes ('01'/'02'/'11') are carried over from the original code "
+    "and were not re-verified against the current FVU specification.",
+]
 
 class TDSEntry(SchemaBase):
     """One TDS deduction event."""
@@ -289,7 +421,7 @@ class TDSEntry(SchemaBase):
     @property
     def section(self) -> TDSSection:
         """Look up the section descriptor."""
-        return TDS_SECTIONS[self.section_code]
+        return TDSSection[self.section_code]
 
     @property
     def section_description(self) -> str:

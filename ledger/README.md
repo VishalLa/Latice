@@ -82,7 +82,7 @@ Converts a raw **bill dict** into a balanced double-entry `JournalEntry`.
 - `close_books(gl, close_on, period_label)` — computes Gross Profit and
   Net Profit/Loss from Trading & P&L account balances and returns a
   `ClosingResult` with the closing journal entries.
-- `parse_indian_date(raw)` — parses `DD-MM-YYYY`-style strings.
+- `_parse_date(raw)` — parses `DD-MM-YYYY`-style strings.
 
 ### `tds.py`
 The **TDS Engine** — Indian Income Tax Act, Chapter XVII-B. Sits between

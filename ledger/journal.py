@@ -13,7 +13,7 @@ from schema import (
     ClosingResult
 )
 from .general_ledger_class import GeneralLedger
-from .helper import parse_indian_date, _safe
+from .utils.helper import _parse_date, _safe
 
 
 class JournalBuilder:
@@ -65,7 +65,7 @@ class JournalBuilder:
         vendor      = bill.get("vendor_name") or "Unknown Vendor"
         pay_mode    = bill.get("payment_mode")
         inv_no      = bill.get("invoice_number") or "N/A"
-        entry_date  = parse_indian_date(bill.get("invoice_date"))
+        entry_date  = _parse_date(bill.get("invoice_date")) or self._today_fn()
 
         if taxable == 0 and grand > 0:
             taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
@@ -171,7 +171,7 @@ class JournalBuilder:
         vendor      = bill.get("vendor_name") or ""
         pay_mode    = bill.get("payment_mode")
         inv_no      = bill.get("invoice_number") or "N/A"
-        entry_date  = parse_indian_date(bill.get("invoice_date"))
+        entry_date  = _parse_date(bill.get("invoice_date")) or self._today_fn()
 
         if taxable == 0 and grand > 0:
             taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
@@ -264,7 +264,7 @@ class JournalBuilder:
         vendor    = bill.get("vendor_name") or "Unknown Vendor"
         pay_mode  = bill.get("payment_mode")
         inv_no    = bill.get("invoice_number") or "N/A"
-        entry_date = parse_indian_date(bill.get("invoice_date"))
+        entry_date = _parse_date(bill.get("invoice_date")) or self._today_fn()
 
         if taxable == 0 and grand > 0:
             taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
@@ -339,7 +339,7 @@ class JournalBuilder:
         vendor    = bill.get("vendor_name") or buyer
         pay_mode  = bill.get("payment_mode")
         inv_no    = bill.get("invoice_number") or "N/A"
-        entry_date = parse_indian_date(bill.get("invoice_date"))
+        entry_date = _parse_date(bill.get("invoice_date")) or self._today_fn()
 
         if taxable == 0 and grand > 0:
             taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)

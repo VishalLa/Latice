@@ -16,7 +16,7 @@ from service.email_service import EmailService
 from service.client import ServiceClient
 
 from app.shared.logging_utils import log_call as _log_call
-from Backend.app.rate_limit import fail_closed, rate_limit
+from app.rate_limit import fail_closed, rate_limit
 from app.shared.validation import is_valid_email
 
 from ..helper import api_decrator

@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e" pages="3">
     <diagram id="page1-overview" name="1. Microservice Architecture">
-        <mxGraphModel dx="3135" dy="2168" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2160" pageHeight="1180" math="0" shadow="0">
+        <mxGraphModel dx="2055" dy="1430" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2160" pageHeight="1180" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -10,7 +10,7 @@
                 <mxCell id="migrate" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Migration Job&#xa;service/manage_db.py&#xa;Runs once before API startup" vertex="1">
                     <mxGeometry height="100" width="380" x="1680" y="30" as="geometry"/>
                 </mxCell>
-                <mxCell id="api" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="API Container · Flask / Gunicorn&#xa;Blueprints: auth · bank reconciliation · bills · ledger · reports&#xa;JWT + CORS + rate limits · validation · upload storage&#xa;ServiceClient RPC · task enqueue · Redis status/quota" vertex="1">
+                <mxCell id="api" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="API Container · Flask / Gunicorn&#xa;Blueprints: auth · reconciliation · bills · ledger · reports&#xa;Profiles · firms/clients · ITC · payments · approvals&#xa;JWT + client scope · CORS · rate limits · ServiceClient RPC" vertex="1">
                     <mxGeometry height="170" width="420" x="60" y="200" as="geometry"/>
                 </mxCell>
                 <mxCell id="volume" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Shared bill_uploads volume&#xa;raw uploads · normalized JSON · run artifacts&#xa;report files served via authenticated API" vertex="1">
@@ -19,7 +19,7 @@
                 <mxCell id="redis" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Redis · Celery Broker / Results&#xa;Queues: entry_point · matcher · service · db_storage&#xa;legacy: ai · ledger · report · run status / rate quota" vertex="1">
                     <mxGeometry height="160" width="420" x="1120" y="200" as="geometry"/>
                 </mxCell>
-                <mxCell id="postgres" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="PostgreSQL 15&#xa;SQLAlchemy persistence&#xa;users · bills · ledger · journal ·&#xa;reconciliation runs / matches / audit" vertex="1">
+                <mxCell id="postgres" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="PostgreSQL&#xa;SQLAlchemy persistence&#xa;users · bills · journals · profiles · firms/clients&#xa;ITC events/periods · payments · approvals/audit&#xa;reconciliation runs / matches" vertex="1">
                     <mxGeometry height="140" width="380" x="1680" y="200" as="geometry"/>
                 </mxCell>
                 <mxCell id="entry" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Entry Worker · entry_point.queue&#xa;entry_point/tasks.py: process_run&#xa;Parallel ledger + bank extract (Celery group/chord)&#xa;ledger_handler loaders · normalize records · write run artifacts&#xa;Send db.store_inputs to service worker" vertex="1">
@@ -28,13 +28,13 @@
                 <mxCell id="matcher" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Matcher Worker · matcher.queue&#xa;matcher/tasks.py: run_matcher&#xa;Read normalized inputs → matcher.reconcile()&#xa;Same-side · exact · fuzzy/relationship · optional memory&#xa;AI via Ollama · residuals/review → write result artifact" vertex="1">
                     <mxGeometry height="200" width="400" x="760" y="580" as="geometry"/>
                 </mxCell>
-                <mxCell id="service" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Service Worker · service.queue + db_storage.queue&#xa;service/task/tasks.py: input/result persistence&#xa;service.api_call RPC: users · bills · runs · ledger · journal&#xa;SQLAlchemy services + reports · mark run state&#xa;Queue next matcher/result stage; persist audit &amp; matches" vertex="1">
+                <mxCell id="service" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Service Worker · service.queue + db_storage.queue&#xa;DB RPC and workflow orchestration&#xa;Firm/client scope · profiles · approvals · audit&#xa;Bills · ledger rebuild · GSTR-1/3B · ITC · payments&#xa;Persistence, XLSX reports, matcher handoff &amp; run state" vertex="1">
                     <mxGeometry height="200" width="420" x="1340" y="580" as="geometry"/>
                 </mxCell>
                 <mxCell id="report" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Report generation &amp; downloads&#xa;service/reports/*.py · XLSX generation&#xa;Generated artifacts on shared volume → authenticated API download" vertex="1">
                     <mxGeometry height="110" width="400" x="220" y="980" as="geometry"/>
                 </mxCell>
-                <mxCell id="ollama" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Ollama local LLM&#xa;Matcher semantic proposals &amp; journal drafts&#xa;Phi model configured by OLLAMA_NAME" vertex="1">
+                <mxCell id="ollama" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Ollama local LLM&#xa;Matcher semantic proposals &amp; journal drafts&#xa;Model configured by OLLAMA_NAME" vertex="1">
                     <mxGeometry height="110" width="380" x="770" y="980" as="geometry"/>
                 </mxCell>
                 <mxCell id="ocr" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Optional OCR Worker · ocr.queue&#xa;entry_point.ocr tasks · PDF extraction / parsing&#xa;Docker Compose profile: next (off by default)" vertex="1">
@@ -140,7 +140,7 @@
         </mxGraphModel>
     </diagram>
     <diagram id="page2-matching" name="2. Matcher Module Detail">
-        <mxGraphModel dx="1800" dy="1244" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1200" math="0" shadow="0">
+        <mxGraphModel dx="2059" dy="1159" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1200" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -237,7 +237,7 @@
         </mxGraphModel>
     </diagram>
     <diagram id="page3-ledger" name="3. Ledger Build Pipeline Detail">
-        <mxGraphModel dx="2209" dy="1527" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2020" pageHeight="1580" math="0" shadow="0">
+        <mxGraphModel dx="2714" dy="1527" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2020" pageHeight="1580" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -271,7 +271,7 @@
                 <mxCell id="ob2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="Auto-balance opening entry&#xa;against Capital account&#xa;if Dr ≠ Cr&#xa;&#xa;→ returns (JournalEntry[], period_start)" vertex="1">
                     <mxGeometry height="95" width="190" x="1210" y="375" as="geometry"/>
                 </mxCell>
-                <mxCell id="gstr1group" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9673a6;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="gstr1.py — build_gstr1(bills, period_label)&#xa;independent of the ledger, built directly from bills" vertex="1">
+                <mxCell id="gstr1group" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9673a6;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="ledger/gstr/gstr1.py — GSTR1Builder.build(period_label)&#xa;built from outward bills; orchestrated separately by service/run_pipelines.py" vertex="1">
                     <mxGeometry height="280" width="460" x="1480" y="210" as="geometry"/>
                 </mxCell>
                 <mxCell id="g1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="b2b&#xa;invoice-level rows for&#xa;registered buyers&#xa;(GSTIN ≥15 chars)" vertex="1">
@@ -340,13 +340,13 @@
                 <mxCell id="orch" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1;align=center;" value="ledger/__init__.py — build_complete_ledger(bills, opening_balances_json, as_on_date, period_label,&#xa;financial_year, deductor_tan, deductor_name, close_books_on)" vertex="1">
                     <mxGeometry height="60" width="680" x="780" y="1140" as="geometry"/>
                 </mxCell>
-                <mxCell id="orch_steps" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=8;" value="1. Load opening balances → 2. Build raw journal entries from bills → 3. Run purchase-side entries through TDSEngine&#xa;→ 4. Post to GeneralLedger, optionally close books → 5. Compute trial balance / GST summary / cash book / ageing&#xa;→ 6. Build TDS register, Form 26Q per quarter, pending-deposit list → 7. Return one consolidated result dict" vertex="1">
+                <mxCell id="orch_steps" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=8;" value="1. Load opening balances → 2. Build journal entries → 3. Apply TDS to purchase-side entries&#xa;→ 4. Post to GeneralLedger and optionally close books → 5. Compute trial balance / GST summary / cash book / ageing&#xa;→ 6. Build TDS register, Form 26Q and pending deposits → 7. Return accounting result (GST return builders run separately)" vertex="1">
                     <mxGeometry height="65" width="580" x="830" y="1245" as="geometry"/>
                 </mxCell>
-                <mxCell id="result" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=10;fontStyle=1;align=center;" value="result dict → trial_balance · gst_summary · cash_book · creditors_ageing&#xa;tds_register · form_26q (per quarter) · gstr1 data&#xa;consumed by reports/*.py (openpyxl) for Excel export" vertex="1">
+                <mxCell id="result" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=10;fontStyle=1;align=center;" value="build_complete_ledger() result → general_ledger · trial_balance · gst_summary&#xa;cash_book · creditors_ageing · TDS register / Form 26Q · closing balances&#xa;GSTR-1/2B/3B results are built by the separate GST return workflow" vertex="1">
                     <mxGeometry height="70" width="680" x="780" y="1360" as="geometry"/>
                 </mxCell>
-                <mxCell id="minimal" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;dashed=1;align=center;" value="Minimal path (no TDS/GST reporting): ledger/run_pipeline.py — build_ledger(bills, opening_balances)&#xa;posts opening balances then transaction entries to a fresh GeneralLedger → returns (gl, entries) sorted by date" vertex="1">
+                <mxCell id="minimal" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;dashed=1;align=center;" value="Minimal path (without full TDS orchestration): ledger/ledger.py — build_ledger(bills, opening_balances)&#xa;posts opening and transaction entries, optionally closes books → returns (GeneralLedger, entries, ClosingResult | None)" vertex="1">
                     <mxGeometry height="55" width="680" x="780" y="1475" as="geometry"/>
                 </mxCell>
                 <mxCell id="le1" edge="1" parent="1" source="in_bills" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="jgroup">

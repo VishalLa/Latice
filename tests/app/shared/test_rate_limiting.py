@@ -10,7 +10,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from app.shared import run_quota
-from app.shared.rate_limit import fail_closed, limiter, rate_limit_settings
+from Backend.app.rate_limit import fail_closed, limiter, rate_limit_settings
 from app.shared.settings import get_settings
 
 

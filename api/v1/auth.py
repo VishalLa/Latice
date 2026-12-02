@@ -16,8 +16,10 @@ from service.email_service import EmailService
 from service.client import ServiceClient
 
 from app.shared.logging_utils import log_call as _log_call
-from app.shared.rate_limit import fail_closed, rate_limit
+from Backend.app.rate_limit import fail_closed, rate_limit
 from app.shared.validation import is_valid_email
+
+from ..helper import api_decrator
 
 app = Blueprint("auth", __name__)
 
@@ -150,9 +152,7 @@ def verify_email():
 
 
 @app.route("/logout", methods=["POST"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def logout_user():
     claims = get_jwt()
     expires_at = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
@@ -167,9 +167,7 @@ def logout_user():
 
 
 @app.route("/me", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def current_user():
     user = get_user_service().get_user(user_id=get_jwt_identity())
     if user is None:
@@ -185,9 +183,7 @@ def current_user():
 
 
 @app.route("/delete", methods=["DELETE"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def delete_user():
     data = request.get_json(silent=True) or {}
     result = get_user_service().delete_account(

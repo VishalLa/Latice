@@ -4,11 +4,10 @@ from datetime import date
 from typing import Optional, Tuple
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import get_jwt_identity, jwt_required
-
 from service.client import ServiceClient
-from app.shared.logging_utils import log_call as _log_call
-from app.shared.rate_limit import rate_limit
+
+from ..helper import api_decrator
+from .._scope import scoped_user_id
 
 
 app = Blueprint("ledger_api", __name__)
@@ -38,9 +37,7 @@ def _parse_date(value: Optional[str], field: str) -> date:
 
 
 @app.route("/trial-balance", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def trial_balance():
     try:
         as_on = _parse_date(request.args.get("as_on"), "as_on")
@@ -53,15 +50,13 @@ def trial_balance():
     _, _rebuild_ledger = _services()
     
     return jsonify(_rebuild_ledger.get_trial_balance(
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         as_on=as_on,
     )), 200
 
 
 @app.route("/journal", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def list_journal_entries():
     today = date.today()
     fy_start = date(today.year, 4, 1) if today.month >= 4 else date(today.year - 1, 4, 1)
@@ -88,7 +83,7 @@ def list_journal_entries():
 
     _, rebuild_ledger = _services()
     payload = rebuild_ledger.get_journal_entries(
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         date_from=date_from,
         date_to=date_to,
     )
@@ -101,9 +96,7 @@ def list_journal_entries():
 
 
 @app.route("/tds", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def get_tds_register():
     today = date.today()
     fy_start_year = today.year if today.month >= 4 else today.year - 1
@@ -132,7 +125,7 @@ def get_tds_register():
 
     _, rebuild_ledger = _services()
     payload = rebuild_ledger.get_tds_register(
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         period_start=period_start,
         period_end=period_end,
     )

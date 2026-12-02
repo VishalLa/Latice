@@ -5,12 +5,10 @@ import os
 
 from celery.result import AsyncResult
 from flask import Blueprint, jsonify, request, send_file
-from flask_jwt_extended import get_jwt_identity, jwt_required
-
 from service.client import celery_app, enqueue_task
-from app.shared.logging_utils import log_call as _log_call
-from app.shared.rate_limit import rate_limit
 
+from ..helper import api_decrator
+from .._scope import scoped_user_id
 
 app = Blueprint("reports", __name__)
 
@@ -26,9 +24,7 @@ def _enqueue(task_name: str, **kwargs):
 
 
 @app.route("/reports/tasks/<task_id>", methods=["GET"])
-@rate_limit("poll")
-@jwt_required()
-@_log_call
+@api_decrator("poll")
 def report_task_status(task_id: str):
     task = AsyncResult(task_id, app=celery_app)
     payload = {
@@ -47,9 +43,7 @@ def report_task_status(task_id: str):
 
 
 @app.route("/reports/tasks/<task_id>/download", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def download_report_task(task_id: str):
     task = AsyncResult(task_id, app=celery_app)
     if task.state in {"PENDING", "STARTED", "RETRY"}:
@@ -89,9 +83,7 @@ def download_report_task(task_id: str):
 
 
 @app.route("/reports/bank-reconciliation", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_bank_reconciliation_report():
     data = request.get_json(silent=True) or {}
     run_id = data.get("run_id")
@@ -104,14 +96,12 @@ def generate_bank_reconciliation_report():
     return _enqueue(
         "tasks.generate_bank_rec_report",
         run_id=run_id,
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
     )
 
 
 @app.route("/reports/gstr1", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_gstr1_report():
     data = request.get_json(silent=True) or {}
     period_label = data.get("period_label")
@@ -124,14 +114,12 @@ def generate_gstr1_report():
     return _enqueue(
         "tasks.generate_gstr1_reprot",
         period_label=period_label,
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
     )
 
 
 @app.route("/reports/journal", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_journal_report():
     data = request.get_json(silent=True) or {}
     try:
@@ -153,14 +141,12 @@ def generate_journal_report():
         "tasks.generate_journal_report",
         date_from=date_from.isoformat(),
         date_to=date_to.isoformat(),
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
     )
 
 
 @app.route("/reports/ledger", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_ledger_report():
     data = request.get_json(silent=True) or {}
     try:
@@ -174,14 +160,12 @@ def generate_ledger_report():
     return _enqueue(
         "tasks.generate_ledger_report",
         as_on=as_on.isoformat(),
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
     )
 
 
 @app.route("/reports/tds", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_tds_report():
     data = request.get_json(silent=True) or {}
     try:
@@ -203,5 +187,5 @@ def generate_tds_report():
         "tasks.generate_tds_report",
         period_start=period_start.isoformat(),
         period_end=period_end.isoformat(),
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
     )

@@ -3,12 +3,10 @@ from __future__ import annotations
 from typing import Optional
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import get_jwt_identity, jwt_required
-
-from app.shared.logging_utils import log_call as _log_call
-from app.shared.rate_limit import rate_limit
 from service.client import ServiceClient
 
+from ..helper import api_decrator
+from .._scope import scoped_user_id
 
 app = Blueprint("bills_api", __name__)
 
@@ -23,9 +21,7 @@ def _get_run_bill() -> ServiceClient:
 
 
 @app.route("", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def list_bills():
     direction = request.args.get("direction")
     if direction and direction not in {"input", "output"}:
@@ -35,7 +31,7 @@ def list_bills():
         }), 400
 
     return jsonify(_get_run_bill().list_bills(
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         status=request.args.get("status"),
         direction=direction,
     )), 200

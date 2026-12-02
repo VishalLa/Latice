@@ -5,17 +5,17 @@ from pathlib import Path
 from typing import Any, Optional, Tuple
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import get_jwt_identity, jwt_required
 from werkzeug.utils import secure_filename
 
 from service.client import ServiceClient, celery_app, enqueue_task
 
-from app.shared.logging_utils import log_call as _log_call
 from app.shared.message import EntryProcessMsg, T_ENTRY_PROCESS
-from app.shared.rate_limit import rate_limit
 from app.shared import run_quota
 from app.shared.status import get_status, request_cancel, set_status
 from app.shared.storage import resolve, run_ref, save_stream
+
+from ..helper import api_decrator
+from .._scope import scoped_user_id
 
 
 app = Blueprint("bank_rec_api", __name__)
@@ -85,18 +85,14 @@ def _revoke_run_tasks(run_id: str) -> None:
 
 
 @app.route("/reconciliation/options", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def reconciliation_options():
     """Advertise options supported through the microservice worker chain."""
     return jsonify({"enable_ai_matching": True}), 200
 
 
 @app.route("/reconciliation", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def start_reconciliation():
     ledger_file = request.files.get("ledger_file")
     bank_file = request.files.get("bank_file")
@@ -125,10 +121,20 @@ def start_reconciliation():
         }), 400
 
     if bank_name and len(bank_name) > 128:
-        return jsonify({"ok": False, "error": "bank_name must be 128 characters or fewer"}), 400
+        return jsonify({
+            "ok": False, 
+            "error": "bank_name must be 128 characters or fewer"
+        }), 400
 
     run_id = uuid.uuid4().hex
-    user_id = str(get_jwt_identity())
+    user_id = str(scoped_user_id()[0])
+    role = str(scoped_user_id()[1])
+    if role == "test":
+        return jsonify({
+            "ok": False,
+            "message": "This account is only of test prupose you cannot run any pipeleine"
+        }), 403
+        
     if not run_quota.acquire(user_id, run_id):
         return jsonify({
             "ok": False,
@@ -198,11 +204,9 @@ def start_reconciliation():
 
 
 @app.route("/reconciliation/<run_id>/status", methods=["GET"])
-@rate_limit("poll")
-@jwt_required()
-@_log_call
+@api_decrator("poll")
 def run_status(run_id: str):
-    user_id = str(get_jwt_identity())
+    user_id = str(scoped_user_id()[0])
     status_data = get_status(run_id)
     owner_id = status_data.get("user_id")
     
@@ -270,14 +274,12 @@ def run_status(run_id: str):
 
 
 @app.route("/reconciliation/<run_id>", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def run_result(run_id: str):
     _, result_service, _ = _services()
     result = result_service.get_run_for_user(
         run_id=run_id,
-        user_id=str(get_jwt_identity()),
+        user_id=str(scoped_user_id()[0]),
         include_records=False,
     )
     if result is None:
@@ -290,13 +292,11 @@ def run_result(run_id: str):
 
 
 @app.route("/reconciliation/<run_id>/report", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_report(run_id: str):
     task = enqueue_task(
         "tasks.generate_bank_rec_report",
-        kwargs={"run_id": run_id, "user_id": get_jwt_identity()},
+        kwargs={"run_id": run_id, "user_id": scoped_user_id()[0]},
     )
     
     return jsonify({
@@ -307,9 +307,7 @@ def generate_report(run_id: str):
 
 
 @app.route("/reconciliation/<run_id>/journal-entries/approve", methods=["POST"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def approve_journal_entries(run_id: str):
     entries = (request.get_json(silent=True) or {}).get("entries")
     if not isinstance(entries, list) or not entries:
@@ -322,7 +320,7 @@ def approve_journal_entries(run_id: str):
     
     run = result_service.find_run(
         run_id=run_id, 
-        user_id=get_jwt_identity()
+        user_id=scoped_user_id()[0]
     )
     
     if run is None:
@@ -333,17 +331,15 @@ def approve_journal_entries(run_id: str):
         
     return jsonify(posting.approve_journal_entries(
         approved_entries=entries,
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         run_id=run["id"],
     )), 200
 
 
 @app.route("/previous/runs/<user_id>", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def get_previous_runs(user_id: str):
-    authenticated_user_id = str(get_jwt_identity())
+    authenticated_user_id = str(scoped_user_id()[0])
     if user_id != authenticated_user_id:
         return jsonify({
             "ok": False,
@@ -379,11 +375,9 @@ def get_previous_runs(user_id: str):
 
 
 @app.route("/previous/runs/<user_id>/<run_id>", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def get_previous_run(user_id: str, run_id: str):
-    authenticated_user_id = str(get_jwt_identity())
+    authenticated_user_id = str(scoped_user_id()[0])
     if user_id != authenticated_user_id:
         return jsonify({
             "ok": False,
@@ -413,11 +407,9 @@ def get_previous_run(user_id: str, run_id: str):
 
 
 @app.route("/previous/runs/<user_id>/<run_id>", methods=["DELETE"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def delete_previous_run(user_id: str, run_id: str):
-    authenticated_user_id = str(get_jwt_identity())
+    authenticated_user_id = str(scoped_user_id()[0])
     if user_id != authenticated_user_id:
         return jsonify({
             "ok": False,
@@ -431,7 +423,10 @@ def delete_previous_run(user_id: str, run_id: str):
         include_records=False,
     )
     if run is None:
-        return jsonify({"ok": False, "error": "Run not found"}), 404
+        return jsonify({
+            "ok": False, 
+            "error": "Run not found"
+        }), 404
 
     public_run_id = run.get("run_id") or run_id
     processing = run.get("state") == "STARTED"

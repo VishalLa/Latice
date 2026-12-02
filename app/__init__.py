@@ -96,12 +96,16 @@ def create_app() -> Flask:
         auth_app,
         bank_rec_app,
         bills_app,
+        client_app,
+        firm_app,
         ledger_app,
+        payment_app,
         pipeline_app,
+        profile_app,
         report_app,
     )
     from app.shared.settings import APISettings
-    from app.shared.rate_limit import init_rate_limiting, limiter
+    from Backend.app.rate_limit import init_rate_limiting, limiter
 
     config = APISettings.from_env()
     _configure_logging(config.DEBUG)
@@ -143,5 +147,9 @@ def create_app() -> Flask:
     app.register_blueprint(bills_app,    url_prefix="/api/bills")
     app.register_blueprint(ledger_app,   url_prefix="/api/ledger")
     app.register_blueprint(report_app,   url_prefix="/api")
+    app.register_blueprint(profile_app,  url_prefix="/api/profile")
+    app.register_blueprint(payment_app,  url_prefix="/api/payments")
+    app.register_blueprint(firm_app,     url_prefix="/api/firms")
+    app.register_blueprint(client_app,   url_prefix="/api/clients")
 
     return app

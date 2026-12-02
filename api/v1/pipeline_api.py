@@ -7,13 +7,12 @@ from typing import Optional
 
 from celery.result import AsyncResult
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import get_jwt_identity, jwt_required
 from werkzeug.utils import secure_filename
 
 from service.client import ServiceClient, celery_app, enqueue_task
-from app.shared.logging_utils import log_call as _log_call
-from app.shared.rate_limit import rate_limit
 
+from ..helper import api_decrator
+from .._scope import scoped_user_id
 
 app = Blueprint("pipeline_api", __name__)
 
@@ -46,11 +45,15 @@ def _task_status(task_id: str):
 
 
 @app.route("/bills", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def upload_bill():
     direction = request.form.get("direction", "input").lower()
+    if scoped_user_id()[1] == "test":
+        return jsonify({
+            "ok": False,
+            "message": "This account is only of test prupose you cannot run any pipeleine"
+        }), 403
+    
     if direction not in {"input", "output"}:
         return jsonify({
             "ok": False, 
@@ -92,7 +95,7 @@ def upload_bill():
         }), 400
 
     bill_id = _get_run_bill().create_bill(
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         direction=direction,
         source_file=source_path,
         raw_extracted_data=raw_data,
@@ -108,9 +111,7 @@ def upload_bill():
     
 
 @app.route("/bills", methods=["GET"])
-@rate_limit("normal")
-@jwt_required()
-@_log_call
+@api_decrator("normal")
 def list_bills():
     direction = request.args.get("direction")
     if direction and direction not in {"input", "output"}:
@@ -120,28 +121,30 @@ def list_bills():
         }), 400
 
     return jsonify(_get_run_bill().list_bills(
-        user_id=get_jwt_identity(),
+        user_id=scoped_user_id()[0],
         status=request.args.get("status"),
         direction=direction,
     )), 200
 
 
 @app.route("/bills/<bill_id>/status", methods=["GET"])
-@rate_limit("poll")
-@jwt_required()
-@_log_call
+@api_decrator("poll")
 def bill_status(bill_id: str):
     return _task_status(bill_id)
 
 
 @app.route("/fullrun", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def fullrun():
     """Upload bills and a bank statement for the bill-to-reconciliation flow."""
     bank_file = request.files.get("bank_statement") or request.files.get("bank_file")
     bill_files = request.files.getlist("bill_files") or request.files.getlist("bills")
+    
+    if scoped_user_id()[1] == "test":
+        return jsonify({
+            "ok": False,
+            "message": "This account is only of test prupose you cannot run any pipeleine"
+        }), 403
 
     if not bank_file or not bank_file.filename:
         return jsonify({
@@ -202,7 +205,7 @@ def fullrun():
 
     task = enqueue_task(
         "tasks.run_full_pipeline",
-        args=[get_jwt_identity(), image_paths, bank_path],
+        args=[scoped_user_id()[0], image_paths, bank_path],
     )
     
     return jsonify({
@@ -214,9 +217,7 @@ def fullrun():
 
 
 @app.route("/gstr1", methods=["POST"])
-@rate_limit("heavy")
-@jwt_required()
-@_log_call
+@api_decrator("heavy")
 def generate_gstr1_report():
     data = request.get_json(silent=True) or {}
     required = ("period_label", "period_start", "period_end")
@@ -234,7 +235,7 @@ def generate_gstr1_report():
     task = enqueue_task(
         "tasks.generate_gstr1",
         args=[
-            get_jwt_identity(),
+            scoped_user_id()[0],
             data["period_label"],
             data["period_start"],
             data["period_end"],
@@ -249,8 +250,6 @@ def generate_gstr1_report():
 
 
 @app.route("/tasks/<task_id>", methods=["GET"])
-@rate_limit("poll")
-@jwt_required()
-@_log_call
+@api_decrator("poll")
 def task_status(task_id: str):
     return _task_status(task_id)

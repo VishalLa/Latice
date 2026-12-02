@@ -4,6 +4,10 @@ from .bills_api import app as bills_app
 from .ledger_api import app as ledger_app
 from .pipeline_api import app as pipeline_app
 from .report_api import app as report_app
+from .firm.firm_api import app as firm_app
+from .firm.client_api import app as client_app
+from .firm.profile_api import app as profile_app
+from .payment_api import app as payment_app
 
 __all__ = [
     "auth_app",
@@ -11,5 +15,9 @@ __all__ = [
     "bills_app",
     "ledger_app",
     "pipeline_app",
-    "report_app"
+    "report_app",
+    "firm_app",
+    "client_app",
+    "profile_app",
+    "payment_app",
 ]

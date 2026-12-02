@@ -13,7 +13,7 @@ def env(tmp_path, monkeypatch):
     pytest.importorskip("flask_cors")
     for name, value in {"REDIS_URL": "redis://localhost:6379/0", "SECRET_KEY": "s" * 40, "JWT_SECRET_KEY": "j" * 40,
                         "DATABASE_URL": "postgresql://u:p@localhost:5432/db", "STORAGE_DIR": str(tmp_path / "s"),
-                        "DEBUG": "true"}.items():
+                        "DEBUG": "true", "RATELIMIT_ENABLED": "false"}.items():
         monkeypatch.setenv(name, value)
     try:
         import app as appmod
@@ -77,7 +77,7 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bills_api, "_get_run_bill", lambda: FakeRunBill())
     monkeypatch.setattr(bank_rec_api, "_services", lambda: (None, FakeResults(), FakePosting()))
-    monkeypatch.setattr(itc_api, "_svc", lambda: itc_svc)
+    monkeypatch.setattr(itc_api, "_itc_service", lambda: itc_svc)
 
     flask_app = appmod.create_app()
     with flask_app.app_context():

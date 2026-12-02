@@ -376,7 +376,7 @@ class FirmService:
             self._audit(
                 session=session,
                 firm_id=firm_id,
-                user_id=user_id,
+                actor=user_id,
                 action="firm.aupdate",
                 entity_type="firm",
                 entity_id=firm_id,
@@ -428,6 +428,8 @@ class FirmService:
     ) -> Dict[str, Any]:
         """Add an existing active user by ID or email using an assignable role."""
         assignable_roles = [candidate for candidate in ROLES if candidate != "owner"]
+        if role == "owner":
+            return _fail("forbidden", "The owner role cannot be assigned to another member.")
         if role not in assignable_roles:
             return _fail(
                 "validation",
@@ -471,7 +473,7 @@ class FirmService:
             self._audit(
                 session=session,
                 firm_id=firm_id,
-                user_id=user_id,
+                actor=user_id,
                 action="member.add",
                 entity_type="user",
                 entity_id=member.id,

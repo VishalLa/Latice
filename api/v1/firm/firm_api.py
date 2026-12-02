@@ -4,15 +4,20 @@ from datetime import date
 from typing import Any, Dict, Optional
 
 from flask import Blueprint, jsonify, request
+from flask_jwt_extended import get_jwt_identity
 
 from service.client import ServiceClient
 
-from ..._scope import scoped_user_id
 from ...helper import api_decrator, _respond, _bad_body, _body
 
 app = Blueprint("firm_api", __name__)
 
 _firm: Optional[ServiceClient] = None
+
+
+def _actor_user_id() -> str:
+    """Firm management routes always operate on the authenticated user's firm."""
+    return str(get_jwt_identity())
 
 
 def _firm_service() -> ServiceClient:
@@ -31,7 +36,7 @@ def create_firm():
     
     return _respond(
         _firm_service().create_firm(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             name=body.get("name"),
             require_four_eyes=body.get("require_four_eyes", True),
         ),
@@ -43,7 +48,7 @@ def create_firm():
 @api_decrator("normal")
 def list_firms():
     return _respond(
-        _firm_service().list_firms(user_id=scoped_user_id()[0])
+        _firm_service().list_firms(user_id=_actor_user_id())
     )
 
 
@@ -56,7 +61,7 @@ def update_firm(firm_id: str):
     
     return _respond(
         _firm_service().update_firm(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             name=body.get("name"),
             require_four_eyes=body.get("require_four_eyes"),
@@ -69,7 +74,7 @@ def update_firm(firm_id: str):
 def list_members(firm_id: str):
     return _respond(
         _firm_service().list_members(
-            user_id=scoped_user_id()[0], 
+            user_id=_actor_user_id(),
             firm_id=firm_id
         )
     )
@@ -84,7 +89,7 @@ def add_member(firm_id: str):
     
     return _respond(
         _firm_service().add_member(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             role=body.get("role"),
             member_user_id=body.get("member_user_id"),
@@ -103,7 +108,7 @@ def change_role(firm_id: str, member_user_id: str):
     
     return _respond(
         _firm_service().change_role(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             member_user_id=member_user_id,
             role=body.get("role"),
@@ -116,7 +121,7 @@ def change_role(firm_id: str, member_user_id: str):
 def remove_member(firm_id: str, member_user_id: str):
     return _respond(
         _firm_service().remove_member(
-            user_id=scoped_user_id()[0], 
+            user_id=_actor_user_id(),
             firm_id=firm_id, 
             member_user_id=member_user_id
         )
@@ -128,7 +133,7 @@ def remove_member(firm_id: str, member_user_id: str):
 def list_clients(firm_id: str):
     return _respond(
         _firm_service().list_clients(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             include_archived=request.args.get("include_archived") in ("1", "true"),
         )
@@ -150,7 +155,7 @@ def create_client(firm_id: str):
     
     return _respond(
         _firm_service().create_client(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             display_name=body.get("display_name"),
             profile=body.get("profile"),
@@ -168,7 +173,7 @@ def update_client(firm_id: str, client_id: str):
     
     return _respond(
         _firm_service().update_client(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             client_id=client_id,
             display_name=body.get("display_name"),
@@ -189,7 +194,7 @@ def assign_client(firm_id: str, client_id: str):
         
     return _respond(
         _firm_service().assign_client(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             client_id=client_id,
             member_user_id=body["member_user_id"],
@@ -206,7 +211,7 @@ def assign_client(firm_id: str, client_id: str):
 def unassign_client(firm_id: str, client_id: str, member_user_id: str):
     return _respond(
         _firm_service().unassign_client(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             client_id=client_id,
             member_user_id=member_user_id,
@@ -241,7 +246,7 @@ def dashboard(firm_id: str):
 
     return _respond(
         _firm_service().portfolio_dashboard(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             period_label=request.args["period_label"],
             period_start=request.args["period_start"],
@@ -265,7 +270,7 @@ def audit_log(firm_id: str):
 
     return _respond(
         _firm_service().list_audit(
-            user_id=scoped_user_id()[0],
+            user_id=_actor_user_id(),
             firm_id=firm_id,
             client_id=request.args.get("client_id"),
             action=request.args.get("action"),
@@ -280,7 +285,7 @@ def audit_log(firm_id: str):
 def audit_verify(firm_id: str):
     return _respond(
         _firm_service().verify_audit(
-            user_id=scoped_user_id()[0], 
+            user_id=_actor_user_id(),
             firm_id=firm_id
         )
     )

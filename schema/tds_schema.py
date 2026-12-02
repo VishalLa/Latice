@@ -297,6 +297,7 @@ _BASE_SECTIONS: Dict[str, TDSSection] = {
         rate_individual_huf = 0.1,
         rate_others         = 0.1,
         threshold_aggregate = 5_000_000.0,  # ₹50 lakh per seller per FY
+        rate_no_pan          = 5.0,
         excess_over_threshold_only=True,
         note                = "Engine cannot check the ₹10 crore turnover condition; only apply when tds_section='194Q' is supplied explicitly.",
     ),
@@ -435,6 +436,7 @@ class TDSEntry(SchemaBase):
     @property
     def nsdl_section_code(self) -> str:
         """Section code in NSDL FVU format — removes the underscore sub-clause."""
+        return self.section_code.replace("_", "")
 
     def to_dict(self) -> dict:
         return {
@@ -615,6 +617,14 @@ class Form26Q(SchemaBase):
     lines:          List[Form26QLine] = Field(default_factory=list)
 
     @property
+    def act_regime(self) -> str:
+        return "2025" if self.period_start >= Date(2026, 4, 1) else "1961"
+
+    @property
+    def form_name(self) -> str:
+        return "Form 140" if self.act_regime == "2025" else "Form 26Q"
+
+    @property
     def total_gross_amount(self) -> float:
         return round(sum(l.gross_amount for l in self.lines), 2)
 
@@ -632,6 +642,8 @@ class Form26Q(SchemaBase):
 
     def to_dict(self) -> dict:
         return {
+            "form_name":           self.form_name,
+            "act_regime":          self.act_regime,
             "quarter":             self.quarter,
             "financial_year":      self.financial_year,
             "period_start":        self.period_start.strftime("%d-%m-%Y"),
@@ -645,7 +657,7 @@ class Form26Q(SchemaBase):
     
 
 class TDSResult(SchemaBase):
-    journal_entry: JournalEntry
+    journal_entry: Optional[JournalEntry]
     tds_entry:     Optional[TDSEntry]
     tds_applied:   bool
     warnings:      List[str]

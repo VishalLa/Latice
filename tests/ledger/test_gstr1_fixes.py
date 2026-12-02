@@ -403,7 +403,7 @@ class TestPersistenceChain:
         pytest.importorskip("openpyxl")
         for name, value in {"REDIS_URL": "redis://localhost:6379/0", "JWT_SECRET_KEY": "x" * 40,
                             "DATABASE_URL": "postgresql://u:p@localhost:5432/db",
-                            "STORAGE_DIR": str(tmp_path / "storage")}.items():
+                            "STORAGE_DIR": str(tmp_path / "storage"), "DEBUG": "true"}.items():
             monkeypatch.setenv(name, value)
         try:
             from database import DatabaseManager

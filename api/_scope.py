@@ -54,7 +54,7 @@ def _audit_async(scope: Dict[str, Any], permission: str) -> None:
         
 def current_scope(permission: Optional[str] = None) -> Dict[str, Any]:
     actor = str(get_jwt_identity())
-    client_id = (request.get(CLIENT_HEADER) or request.args.get("client_id") or "").strip() or None
+    client_id = (request.headers.get(CLIENT_HEADER) or request.args.get("client_id") or "").strip() or None
     if client_id is None or client_id == actor:
         scope = {
             "actor_user_id": actor,
@@ -80,7 +80,7 @@ def current_scope(permission: Optional[str] = None) -> Dict[str, Any]:
     if not res.get("ok"):
         _stop(
             status=403, 
-            message=res.get("errror") or "You do not have access to this client."
+            message=res.get("error") or "You do not have access to this client."
         )
         
     scope = {
@@ -105,7 +105,7 @@ def scoped_user_id(permission: Optional[str] = None) -> tuple[str, str]:
 def ensure_period_open(kind: str, period_label: str) -> None:
     scope = getattr(g, "_scope_last", None)
     if not scope or not scope.get("client_id"):
-        request
+        return
     res = _firm_service().check_period_open(
         client_id=scope["client_id"], 
         kind=kind, 
@@ -116,5 +116,3 @@ def ensure_period_open(kind: str, period_label: str) -> None:
             status=409, 
             message=f"{period_label} is approved and locked for {kind.upper()}. Reopen it (with a reason) before changing it."
         )
-
-        

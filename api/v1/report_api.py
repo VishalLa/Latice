@@ -96,7 +96,7 @@ def generate_bank_reconciliation_report():
     return _enqueue(
         "tasks.generate_bank_rec_report",
         run_id=run_id,
-        user_id=scoped_user_id()[0],
+        user_id=scoped_user_id("view")[0],
     )
 
 
@@ -114,7 +114,7 @@ def generate_gstr1_report():
     return _enqueue(
         "tasks.generate_gstr1_reprot",
         period_label=period_label,
-        user_id=scoped_user_id()[0],
+        user_id=scoped_user_id("view")[0],
     )
 
 
@@ -141,7 +141,7 @@ def generate_journal_report():
         "tasks.generate_journal_report",
         date_from=date_from.isoformat(),
         date_to=date_to.isoformat(),
-        user_id=scoped_user_id()[0],
+        user_id=scoped_user_id("view")[0],
     )
 
 
@@ -160,7 +160,7 @@ def generate_ledger_report():
     return _enqueue(
         "tasks.generate_ledger_report",
         as_on=as_on.isoformat(),
-        user_id=scoped_user_id()[0],
+        user_id=scoped_user_id("view")[0],
     )
 
 
@@ -187,5 +187,5 @@ def generate_tds_report():
         "tasks.generate_tds_report",
         period_start=period_start.isoformat(),
         period_end=period_end.isoformat(),
-        user_id=scoped_user_id()[0],
+        user_id=scoped_user_id("view")[0],
     )

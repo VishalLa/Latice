@@ -97,7 +97,9 @@ class TestValidation:
 def stack(tmp_path, monkeypatch):
     pytest.importorskip("sqlalchemy")
     for name, value in {"REDIS_URL": "redis://localhost:6379/0", "JWT_SECRET_KEY": "x" * 40,
-                        "DATABASE_URL": "postgresql://u:p@localhost:5432/db", "STORAGE_DIR": str(tmp_path / "s")}.items():
+                        "DATABASE_URL": "postgresql://u:p@localhost:5432/db", "STORAGE_DIR": str(tmp_path / "s"),
+                        "RATELIMIT_ENABLED": "false", "RATELIMIT_NORMAL": "1000 per minute",
+                        "RATELIMIT_HEAVY": "1000 per hour", "RATELIMIT_DEFAULT": "1000 per minute"}.items():
         monkeypatch.setenv(name, value)
     try:
         from database import DatabaseManager
@@ -279,6 +281,10 @@ class TestGstr1Wiring:
 @pytest.fixture()
 def client(stack, monkeypatch):
     pytest.importorskip("flask_jwt_extended")
+    from app.rate_limit import limiter
+    from app.shared.settings import rate_limit_settings
+    rate_limit_settings.cache_clear()
+    limiter.reset()
     from flask import Flask
     from flask_jwt_extended import JWTManager, create_access_token
 
@@ -308,7 +314,7 @@ def client(stack, monkeypatch):
     module = importlib.import_module("api.v1.firm.profile_api")
 
     flask_app = Flask(__name__)
-    flask_app.config.update(JWT_SECRET_KEY="k" * 40, TESTING=True)
+    flask_app.config.update(JWT_SECRET_KEY="k" * 40, TESTING=True, RATELIMIT_ENABLED=False)
     JWTManager(flask_app)
     flask_app.register_blueprint(module.app, url_prefix="/api/profile")
     with flask_app.app_context():

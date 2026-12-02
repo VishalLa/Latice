@@ -18,8 +18,14 @@ def api(tmp_path, monkeypatch):
     pytest.importorskip("sqlalchemy")
     pytest.importorskip("flask_jwt_extended")
     for name, value in {"REDIS_URL": "redis://localhost:6379/0", "JWT_SECRET_KEY": "x" * 40,
-                        "DATABASE_URL": "postgresql://u:p@localhost:5432/db", "STORAGE_DIR": str(tmp_path / "s")}.items():
+                        "DATABASE_URL": "postgresql://u:p@localhost:5432/db", "STORAGE_DIR": str(tmp_path / "s"),
+                        "RATELIMIT_ENABLED": "false", "RATELIMIT_NORMAL": "1000 per minute",
+                        "RATELIMIT_HEAVY": "1000 per hour", "RATELIMIT_DEFAULT": "1000 per minute"}.items():
         monkeypatch.setenv(name, value)
+    from app.rate_limit import limiter
+    from app.shared.settings import rate_limit_settings
+    rate_limit_settings.cache_clear()
+    limiter.reset()
     try:
         from database import DatabaseManager
         from database.user import User
@@ -85,7 +91,7 @@ def api(tmp_path, monkeypatch):
     payment_api = importlib.import_module("api.v1.payment_api")
 
     flask_app = Flask(__name__)
-    flask_app.config.update(JWT_SECRET_KEY="k" * 40, TESTING=True)
+    flask_app.config.update(JWT_SECRET_KEY="k" * 40, TESTING=True, RATELIMIT_ENABLED=False)
     JWTManager(flask_app)
     flask_app.register_blueprint(firm_api.app, url_prefix="/api/firms")
     flask_app.register_blueprint(client_api.app, url_prefix="/api/clients")

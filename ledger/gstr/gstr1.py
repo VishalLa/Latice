@@ -87,7 +87,7 @@ def _clean_hsn(raw) -> str:
     digits = re.sub(r"\D", "", str(raw or ""))
     return digits if digits else "UNKNOWN"
 
-def __series_split(number: str) -> Tuple[str, Optional[int]]:
+def _series_split(number: str) -> Tuple[str, Optional[int]]:
     m = re.match(r"^(.*?)(\d+)$", number)
     if not m:
         return number, None
@@ -190,7 +190,7 @@ class GSTR1Builder:
         pos = normalize_pos(bill.get("place_of_supply"))
         if pos is None and registered and gstin_structure_ok:
             pos = state_code_from_gstin(raw_gstin)
-        if pos is None and not registered and own_state and supply == "inter":
+        if pos is None and not registered and own_state and supply == "intra":
             pos = own_state
         
         if is_nil and pos and own_state:
@@ -421,7 +421,7 @@ class GSTR1Builder:
                     bucket["description"] = bucket["description"] or str(item.get("description") or "")
                     bucket["qty"] += qty * sign
                     for k, v in alloc.items():
-                        bucket[k] + v * sign
+                        bucket[k] += v * sign
                         
         if "missing" in problems:
             warnings.append(
@@ -482,7 +482,7 @@ class GSTR1Builder:
         for d in docs:
             if not d["inv_no"]:
                 continue
-            prefix, num = __series_split(d["inv_no"])
+            prefix, num = _series_split(d["inv_no"])
             if num is None:
                 loose[d["kind"]].append(d["inv_no"])
             else:
@@ -534,7 +534,7 @@ class GSTR1Builder:
         def _sum(rows, key, signed=False) -> Decimal:
             total = Decimal("0")
             for r in rows or []:
-                v = _d[r.get(key) or 0]
+                v = _d(r.get(key) or 0)
                 if signed and str(r.get("note_type", "")).upper() == "C":
                     v = -v
                 total += v
@@ -644,6 +644,7 @@ class GSTR1Builder:
             if not doc["nil"] and doc["pos"] is None:
                 _except(doc, "Place of supply is missing and cannot be inferred — required to report the supply.")
                 continue
+            docs.append(doc)
             
         b2b: List[dict] = []
         b2cl: List[dict] = []

@@ -12,7 +12,7 @@ from werkzeug.utils import secure_filename
 from service.client import ServiceClient, celery_app, enqueue_task
 
 from ..helper import api_decrator
-from .._scope import scoped_user_id
+from .._scope import ensure_period_open, scoped_user_id
 
 app = Blueprint("pipeline_api", __name__)
 
@@ -56,7 +56,7 @@ def upload_bill():
     
     if direction not in {"input", "output"}:
         return jsonify({
-            "ok": False, 
+            "ok": False,
             "error": "direction must be input or output"
         }), 400
 
@@ -232,14 +232,57 @@ def generate_gstr1_report():
             "error": f"Missing fields: {', '.join(missing)}"
         }), 400
 
+    user_id = scoped_user_id("prepare")[0]
+    ensure_period_open("gstr1", data["period_label"])
     task = enqueue_task(
         "tasks.generate_gstr1",
         args=[
-            scoped_user_id()[0],
+            user_id,
             data["period_label"],
             data["period_start"],
             data["period_end"],
         ],
+    )
+    return jsonify({
+        "ok": True,
+        "status": "queued",
+        "task_id": task.id,
+        "status_url": f"/api/pipeline/tasks/{task.id}",
+    }), 202
+
+
+@app.route("/gstr3b", methods=["POST"])
+@api_decrator("heavy")
+def generate_gstr3b_report():
+    data = request.get_json(silent=True) or {}
+    required = ("period_label", "period_start", "period_end")
+    missing = [key for key in required if not data.get(key)]
+    if missing:
+        return jsonify({
+            "ok": False,
+            "error": f"Missing fields: {', '.join(missing)}",
+        }), 400
+
+    commit = data.get("commit", False)
+    if not isinstance(commit, bool):
+        return jsonify({
+            "ok": False,
+            "error": "commit must be a boolean"
+        }), 400
+
+    permission = "prepare" if commit else "view"
+    user_id = scoped_user_id(permission)[0]
+    if commit:
+        ensure_period_open("gstr3b", data["period_label"])
+
+    task = enqueue_task(
+        "tasks.generate_gstr3b",
+        args=[user_id, data["period_label"], data["period_start"], data["period_end"]],
+        kwargs={
+            "gstr2b": data.get("gstr2b"),
+            "options": data.get("options"),
+            "commit": commit,
+        },
     )
     return jsonify({
         "ok": True,

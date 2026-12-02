@@ -14,7 +14,9 @@ _gstr2b = GSTR2BReconciler()
 claim_deadline = _gstr2b.claim_deadline
 classify_eligibility = _gstr2b.classify_eligibility
 parse_gstr2b = _gstr2b.parse_gstr2b
-reconcile_gstr2b = _gstr2b.reconcile
+
+def reconcile_gstr2b(books, parsed, **kw):
+    return GSTR2BReconciler(books=books, gstr2b=parsed).reconcile(**kw)
 
 OWN = "27AAPFU0939F1ZV"         
 SUP1 = "29AAGCB7383J1Z4"            

@@ -320,7 +320,7 @@ def approve_journal_entries(run_id: str):
     
     run = result_service.find_run(
         run_id=run_id, 
-        user_id=scoped_user_id()[0]
+        user_id=scoped_user_id("approve")[0]
     )
     
     if run is None:
@@ -331,7 +331,7 @@ def approve_journal_entries(run_id: str):
         
     return jsonify(posting.approve_journal_entries(
         approved_entries=entries,
-        user_id=scoped_user_id()[0],
+        user_id=scoped_user_id("approve")[0],
         run_id=run["id"],
     )), 200
 

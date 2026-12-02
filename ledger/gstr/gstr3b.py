@@ -639,7 +639,7 @@ class GSTR3BBuilder:
                     "key"          : it["key"], 
                     "kind"         : "invoice", 
                     "gstin"        : it["gstin"], 
-                    "vendor"       : it["  vendor"],
+                    "vendor"       : it["vendor"],
                     "number"       : it["number"], 
                     "invoice_date" : it["invoice_date"], 
                     "invoice_value": it["invoice_value"],

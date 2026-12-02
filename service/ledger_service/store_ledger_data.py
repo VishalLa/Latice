@@ -286,6 +286,35 @@ class PushLedgerData:
                     raw=row,
                 ))
 
+            table_rows = (
+                ("b2c_small", gstr1.get("b2c_small", [])),
+                ("cdnr", gstr1.get("cdn_registered", [])),
+                ("cdnur", gstr1.get("cdn_unregistered", [])),
+                ("hsn_b2b", gstr1.get("hsn_b2b", [])),
+                ("hsn_b2c", gstr1.get("hsn_b2c", [])),
+                ("documents_issued", gstr1.get("documents_issued", [])),
+                ("exception", gstr1.get("exceptions", [])),
+                ("warning", [{"text": warning} for warning in gstr1.get("warnings", [])]),
+            )
+            for table_type, table in table_rows:
+                for row in table:
+                    rows.append(GSTR1RecordModel(
+                        user_id=user_id,
+                        period_label=period_label,
+                        table_type=table_type,
+                        taxable_value=row.get("taxable_value", 0.0),
+                        raw=row,
+                    ))
+
+            reconciliation = gstr1.get("reconciliation")
+            if reconciliation is not None:
+                rows.append(GSTR1RecordModel(
+                    user_id=user_id,
+                    period_label=period_label,
+                    table_type="recon",
+                    raw=reconciliation,
+                ))
+
             session.add_all(rows)
             return True
 

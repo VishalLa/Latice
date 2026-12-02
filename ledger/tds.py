@@ -273,7 +273,7 @@ class TDSEngine:
         bill = bill or {}
         warnings: List[str] = []
         vendor = name or bill.get("vendor_name") or "Unknown Vendor"
-        raw_pan = (deductee_pan or bill.get("deductee_pan") or bill.get("vendor_pan") or bill.get("pan")).strip().upper()
+        raw_pan = (deductee_pan or bill.get("deductee_pan") or bill.get("vendor_pan") or bill.get("pan") or "").strip().upper()
         gstin = (deductee_gstin or bill.get("deductee_gstin") or bill.get("vendor_gstin") or "").strip().upper()
         pan: Optional[str] = None
         source: Optional[str] = None
@@ -324,6 +324,7 @@ class TDSEngine:
         return DeducteeIdentity(
             name=vendor,
             pan=pan,
+            pan_source=source,
             deductee_type=dtype,
             gstin=used_gstin,
             key=self.deductee_key(vendor, pan),
@@ -398,7 +399,7 @@ class TDSEngine:
         )
         
         if taxed_base > 0:
-            self._aggregates[taxed_base] = _money(
+            self._aggregates[taxed_key] = _money(
                 _d(self._aggregates.get(taxed_key, 0.0)) + taxed_base
             )
 
@@ -601,7 +602,7 @@ class TDSEngine:
         gross_d = _d(gross)
         
         running_before = _d(self._aggregates.get((key, section_code), 0.0))
-        taxed_before = _d(self._aggregates.get((key, section_code + _TAXED_SUFFIX)), 0.0)
+        taxed_before = _d(self._aggregates.get((key, section_code + _TAXED_SUFFIX), 0.0))
         decision = _decide(
             section=section,
             running_before=running_before,
@@ -667,7 +668,7 @@ class TDSEngine:
         if tds_computed > 0 and tds != tds_computed:
             taxed_base = decision.taxable_base * tds / tds_computed
             
-        net_payment = _money(gross_d = tds)
+        net_payment = _money(gross_d - tds)
         
         tds_entry = TDSEntry(
             section_code         = section_code,

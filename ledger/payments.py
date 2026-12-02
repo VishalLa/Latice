@@ -15,7 +15,7 @@ _MAX_POOL_FOR_COMBOS = 12
 
 def name_tokens(name: str) -> list[str]:
     words = re.sub(r"[^A-Za-z0-9]+", " ", (name or "").upper()).split()
-    return [w for w in words if len(w) > _MIN_TOKEN and w not in _STOP]
+    return [w for w in words if len(w) >= _MIN_TOKEN and w not in _STOP]
 
 def _narration(text: str) -> tuple[str, set[str]]:
     t = str(text or "")

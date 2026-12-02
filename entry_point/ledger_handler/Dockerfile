@@ -1,13 +1,15 @@
+# syntax=docker/dockerfile:1.7
 FROM python:3.11-slim
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /bin/
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     STORAGE_DIR=/data/uploads
 
 WORKDIR /app
 COPY entry_point/requirements.txt .
-RUN pip install -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system -r requirements.txt
 COPY app/shared/ app/shared/
 COPY schema/ schema/
 COPY entry_point/ entry_point/

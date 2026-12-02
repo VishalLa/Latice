@@ -8,7 +8,7 @@ from werkzeug.utils import secure_filename
 
 from sqlalchemy.orm import Session, joinedload
 
-from ledger import GeneralLedger, build_ledger
+from ledger import GSTR1Builder, GeneralLedger, build_ledger
 from schema import (
     JournalEntry, 
     TDSRegister,
@@ -90,20 +90,29 @@ class GenerateReports:
         for r in rows:
             grouped[r.table_type].append(r.raw or r.to_dict())
             
-        totals = {
-            "b2b_invoice_count": len(grouped.get("b2b", [])),
-            "total_taxable": round(sum(r.taxable_value for r in rows), 2),
-            "total_tax": round(sum(r.igst + r.cgst + r.sgst + r.cess for r in rows), 2),
+        tables = {
+            "b2b": grouped.get("b2b", []),
+            "b2c_large": grouped.get("b2c_large", []),
+            "b2c_small": grouped.get("b2c_small", []),
+            "cdn_registered": grouped.get("cdnr", []),
+            "cdn_unregistered": grouped.get("cdnur", []),
+            "nil_rated": (grouped.get("nil_rated") or [{}])[0],
         }
+        totals = GSTR1Builder.compute_totals(tables)
 
         return {
             "period_label": period_label,
-            "b2b": grouped.get("b2b", []),
-            "b2c_large": grouped.get("b2c_large", []),
-            "nil_rated": (grouped.get("nil_rated") or [{}])[0],
+            **tables,
             "hsn_summary": grouped.get("hsn_summary", []),
+            "hsn_b2b": grouped.get("hsn_b2b", []),
+            "hsn_b2c": grouped.get("hsn_b2c", []),
+            "cdn_registered": grouped.get("cdnr", []),
+            "cdn_unregistered": grouped.get("cdnur", []),
+            "documents_issued": grouped.get("documents_issued", []),
+            "exceptions": grouped.get("exception", []),
+            "reconciliation": (grouped.get("recon") or [{}])[0],
             "totals": totals,
-            "warnings": [],
+            "warnings": [row.get("text", "") for row in grouped.get("warning", [])],
         }
         
     

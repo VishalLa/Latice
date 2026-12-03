@@ -547,6 +547,8 @@ class TDSRegister(SchemaBase):
         return {
             "period_start":           self.period_start.strftime("%d-%m-%Y"),
             "period_end":             self.period_end.strftime("%d-%m-%Y"),
+            "act_regime":             act_regime(self.period_start),
+            "form_name":              return_form_name(self.period_start),
             "total_gross_amount":     self.total_gross_amount,
             "total_tds_deducted":     self.total_tds_deducted,
             "total_tds_deposited":    self.total_tds_deposited,

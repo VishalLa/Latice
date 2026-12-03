@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -116,6 +117,11 @@ def approve_period(e, kind, period="Jun-2025"):
     assert e.firm_svc.review(actor_user_id="rev", client_id=e.cid, kind=kind, period_label=period, decision="approve")["ok"]
 
 class TestRealRoutesAreScoped:
+    def test_itc_period_list_calls_the_available_service_method(self, env):
+        response = env.call("get", "/api/itc/periods", "viewer", client=env.cid)
+        assert response.status_code == 200
+        assert response.get_json()["periods"] == []
+
     def test_bills_list_uses_the_clients_workspace(self, env):
         assert env.call("get", "/api/bills", "viewer", client=env.cid).status_code == 200
         assert last(env, "run_bill.list_bills")[2]["user_id"] == env.cid
@@ -162,6 +168,80 @@ class TestRealRoutesAreScoped:
         assert env.call("post", "/api/pipeline/gstr3b", "rev", json_body={**GSTR1, "commit": True}, client=env.cid).status_code == 403
         res = env.call("post", "/api/pipeline/gstr3b", "prep", json_body={**GSTR1, "commit": True}, client=env.cid)
         assert res.status_code == 202 and last(env, "tasks.generate_gstr3b")[2]["commit"] is True
+        assert res.get_json()["download_url"] == f"/api/reports/tasks/{res.get_json()['task_id']}/download"
+
+    def test_bill_upload_process_and_status_flow_succeeds(self, env, monkeypatch):
+        from api.v1 import pipeline_api
+        from database import BillModel
+        from service.run_pipelines import RunBill
+
+        run_bill = RunBill.__new__(RunBill)
+        run_bill.db_manager = env.db
+        ledger_calls = {}
+
+        class FakeLedgerData:
+            def prime_tds_engine_aggregates(self, **kwargs):
+                ledger_calls["deductee_key"] = kwargs["deductee_key"]
+
+            def persist_tds_engine_aggregates(self, **_kwargs):
+                pass
+
+            def push_journal_entry(self, **_kwargs):
+                return SimpleNamespace(entry_id="J-E2E-100")
+
+            def push_tds_entry(self, **_kwargs):
+                return SimpleNamespace(entry_id="TDS-E2E-100")
+
+        run_bill.ledger_service = FakeLedgerData()
+        statuses = {}
+
+        def enqueue(task_name, *, args=None, kwargs=None, task_id=None):
+            assert task_name == "tasks.process_bills"
+            bill_id = args[0]
+            try:
+                statuses[bill_id] = ("SUCCESS", run_bill.process_bill(bill_id))
+            except Exception as exc:
+                statuses[bill_id] = ("FAILURE", exc)
+            return SimpleNamespace(id=task_id or bill_id)
+
+        monkeypatch.setattr(pipeline_api, "_get_run_bill", lambda: run_bill)
+        monkeypatch.setattr(pipeline_api, "enqueue_task", enqueue)
+        monkeypatch.setattr(
+            pipeline_api,
+            "AsyncResult",
+            lambda task_id, **_: SimpleNamespace(
+                state=statuses[task_id][0], result=statuses[task_id][1]
+            ),
+        )
+
+        raw = {
+            "direction": "input",
+            "invoice_number": "E2E-100",
+            "invoice_date": "10-06-2025",
+            "vendor_name": "Sharma Associates",
+            "taxable_amount": 90000,
+            "grand_total": 90000,
+            "cgst_amount": 0,
+            "sgst_amount": 0,
+            "igst_amount": 0,
+            "narration": "professional fees",
+            "account_name": "Professional Fees",
+        }
+        uploaded = env.http.post(
+            "/api/pipeline/bills",
+            headers=env.tokens["owner"],
+            data={"direction": "input", "raw_data": json.dumps(raw)},
+        )
+        assert uploaded.status_code == 202
+        bill_id = uploaded.get_json()["bill_id"]
+
+        status = env.call("get", f"/api/pipeline/bills/{bill_id}/status", "owner")
+        assert status.status_code == 200
+        assert status.get_json()["state"] == "SUCCESS"
+        assert status.get_json()["result"]["status"] == "success"
+        assert isinstance(ledger_calls["deductee_key"], str)
+        persisted = env.db.run(lambda session: session.query(BillModel).filter_by(id=bill_id).one())
+        assert persisted.status == "processed"
 
     def test_a_gstr3b_commit_is_blocked_on_an_approved_period_but_a_dry_run_is_not(self, env):
         approve_period(env, "gstr3b")

@@ -289,6 +289,7 @@ def generate_gstr3b_report():
         "status": "queued",
         "task_id": task.id,
         "status_url": f"/api/pipeline/tasks/{task.id}",
+        "download_url": f"/api/reports/tasks/{task.id}/download",
     }), 202
 
 

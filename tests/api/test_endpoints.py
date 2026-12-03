@@ -265,6 +265,24 @@ def test_report_download(client, headers, monkeypatch, tmp_path):
     assert response.data == b"report"
 
 
+def test_report_download_accepts_gstr3b_file_path_key(client, headers, monkeypatch, tmp_path):
+    report = tmp_path / "gstr3b.xlsx"
+    report.write_bytes(b"gstr3b report")
+    monkeypatch.setattr(
+        report_api,
+        "AsyncResult",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            state="SUCCESS",
+            result={"status": "success", "file_path": str(report)},
+        ),
+    )
+
+    response = client.get("/api/reports/tasks/task-gstr3b/download", headers=headers)
+
+    assert response.status_code == 200
+    assert response.data == b"gstr3b report"
+
+
 @pytest.mark.parametrize(
     ("path", "payload", "task_name"),
     [

@@ -15,7 +15,7 @@ from ledger.utils.identity import (
 )
 from ledger.journal import JournalBuilder
 from ledger.tds import TDSEngine
-from schema import DeducteeType, DrCr, TDS_SECTIONS, TDSEntry
+from schema import DeducteeType, DrCr, TDS_SECTIONS, TDSEntry, TDSRegister
 from schema.tds_schema import (
     act_regime,
     return_form_name,
@@ -99,6 +99,13 @@ class TestSchema:
         assert section_on("194I_b", date(2025, 4, 1)).threshold_aggregate == 600_000
         assert section_on("194H", date(2024, 9, 30)).rate_others == 5.0
         assert section_on("194H", date(2024, 10, 1)).rate_others == 2.0
+
+    def test_register_serializes_form_and_act_regime_from_period_start(self):
+        old = TDSRegister(entries=[], period_start=date(2026, 3, 1), period_end=date(2026, 3, 31)).to_dict()
+        new = TDSRegister(entries=[], period_start=date(2026, 4, 1), period_end=date(2026, 4, 30)).to_dict()
+
+        assert (old["act_regime"], old["form_name"]) == ("1961", "Form 26Q")
+        assert (new["act_regime"], new["form_name"]) == ("2025", "Form 140")
 
     def test_194t_does_not_exist_before_april_2025(self):
         assert section_on("194T", date(2025, 3, 31)) is None

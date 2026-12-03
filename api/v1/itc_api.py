@@ -31,7 +31,7 @@ def ledger_summary():
 @api_decrator("normal")
 def list_periods():
     return _respond(
-        result=_itc_service().list_period(user_id=scoped_user_id()[0])
+        result=_itc_service().list_periods(user_id=scoped_user_id()[0])
     )
     
 

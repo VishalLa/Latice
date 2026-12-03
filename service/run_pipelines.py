@@ -529,7 +529,7 @@ class RunBill:
                     deductee_name=bill_dict.get("vendor_name") or bill_dict.get("buyer_name") or "Unknown Vendor",
                     financial_year=tds_engine.financial_year,
                     tds_engine=tds_engine,
-                    deductee_key=identity
+                    deductee_key=identity.key
                 )
 
                 tds_result = tds_engine.process_bill(

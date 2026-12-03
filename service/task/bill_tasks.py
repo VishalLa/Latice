@@ -67,7 +67,7 @@ def generate_gstr3b(
     commit: bool = False,
 ) -> Dict[str, Any]:
     try:
-        return get_shared_run_bill().generate_gstr3b(
+        result = get_shared_run_bill().generate_gstr3b(
             user_id=user_id,
             period_label=period_label,
             period_start=period_start,
@@ -76,6 +76,21 @@ def generate_gstr3b(
             options=options,
             commit=commit,
         )
+        if result.get("status") != "success":
+            return result
+
+        from .report_tasks import get_generate_report_service
+
+        path, is_ok = get_generate_report_service().export_gstr3b_report(
+            result=result["gstr3b"],
+            recon=result.get("reconciliation"),
+            owner_id=user_id,
+        )
+        if not is_ok:
+            return {"status": "error", "message": path}
+
+        result["file_path"] = path
+        return result
     except Exception as exc:
         raise self.retry(exc=exc, countdown=10)
 

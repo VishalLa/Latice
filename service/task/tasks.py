@@ -95,16 +95,18 @@ _RPC_METHODS = {
     "journal": {"approve_journal_entries"},
     "admin": {"promote_user"},
     "firm": {
-        "list_firms", "create_firm", "update_firm", "list_members", "add_member",
-        "change_role", "remove_member", "list_clients", "create_client", "update_client",
-        "assign_client", "unassign_client", "portfolio_dashboard", "list_audit",
-        "verify_audit", "list_approvals", "get_approval", "submit_for_review", "review", "reopen",
+        "create_firm", "list_firms", "update_firm", "list_members", "add_member",
+        "change_role", "remove_member", "create_client", "list_clients",
+        "update_client", "assign_client", "unassign_client", "resolve_scope",
+        "record_scope_audit", "submit_for_review", "review", "reopen",
+        "get_approval", "list_approvals", "check_period_open", "list_audit",
+        "verify_audit", "portfolio_dashboard"
     },
     "profile": {
         "list_profiles", "get_profile", "create_profile", "update_profile", "delete_profile",
     },
     "itc": {
-        "ledger_summary", "list_periods", "get_period", "uncommit_period",
+        "ledger_summary", "list_periods", "get_period", "uncommit_period", "commit_period"
         "list_invoices", "reset_invoice", "list_events",
     },
     "payment": {

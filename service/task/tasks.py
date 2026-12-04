@@ -106,7 +106,7 @@ _RPC_METHODS = {
         "list_profiles", "get_profile", "create_profile", "update_profile", "delete_profile",
     },
     "itc": {
-        "ledger_summary", "list_periods", "get_period", "uncommit_period", "commit_period"
+        "ledger_summary", "list_periods", "get_period", "uncommit_period", "commit_period",
         "list_invoices", "reset_invoice", "list_events",
     },
     "payment": {

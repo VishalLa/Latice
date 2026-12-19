@@ -137,6 +137,7 @@ def bill_status(bill_id: str):
 @api_decrator("heavy")
 def fullrun():
     """Upload bills and a bank statement for the bill-to-reconciliation flow."""
+    direction = request.form.get("direction", "input").lower()
     bank_file = request.files.get("bank_statement") or request.files.get("bank_file")
     bill_files = request.files.getlist("bill_files") or request.files.getlist("bills")
     
@@ -145,6 +146,11 @@ def fullrun():
             "ok": False,
             "message": "This account is only of test prupose you cannot run any pipeleine"
         }), 403
+    if direction not in {"input", "output"}:
+        return jsonify({
+            "ok": False,
+            "error": "direction must be input or output",
+        }), 400
 
     if not bank_file or not bank_file.filename:
         return jsonify({
@@ -205,7 +211,7 @@ def fullrun():
 
     task = enqueue_task(
         "tasks.run_full_pipeline",
-        args=[scoped_user_id()[0], image_paths, bank_path],
+        args=[scoped_user_id()[0], image_paths, bank_path, direction],
     )
     
     return jsonify({

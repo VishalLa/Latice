@@ -22,11 +22,13 @@ def run_full_pipeline(
     user_id: str,
     image_paths: List[str],
     bank_path: str,
+    direction: str = "input",
 ) -> Dict[str, Any]:
     """Run once: retries would create duplicate bills and journal entries."""
     return get_full_run().run_full_pipeline(
         user_id=user_id,
         image_paths=image_paths,
         bank_path=bank_path,
+        direction=direction,
         run_id=self.request.id,
     )

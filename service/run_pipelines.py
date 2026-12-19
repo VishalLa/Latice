@@ -31,14 +31,11 @@ from database import (
     BillPaymentModel,
 )
 
-from entry_point.ledger_handler.bank_loader import load_bank_statement
-from entry_point.ledger_handler.ledger_loader import load_ledger
-from entry_point.ocr.data_extractor import (
-    classify_direction,
-    detect_type,
+from entry_point.ledger_handler import load_bank_statement, load_ledger
+from entry_point.ocr.bills import get_ocr
+from entry_point.ocr.bills.bill_parser import (
     parse_invoice,
 )
-from entry_point.ocr._ocr import Block, get_ocr
 from schema import journal_entries_to_ledger_records
 
 from .bank_rec_service.store_bank_rec_data import PushBankRecData
@@ -378,37 +375,114 @@ class RunBill:
     @staticmethod
     def _normalize_bill_dict(
         bill_dict: dict,
-        blocks: List[Block]=None,
+        fallback_direction: str,
         source_file: Optional[str] = None,
-        fallback_direction: Optional[str] = None,        
     ) -> dict:
-        if "direction" in bill_dict or "_direction" in bill_dict:
-            direction = bill_dict.get("_direction") or bill_dict.get("direction")
+        normalized = dict(bill_dict)
+        document = bill_dict.get("document") or {}
+        seller = (
+            bill_dict.get("seller")
+            or bill_dict.get("supplier")
+            or bill_dict.get("vendor")
+            or {}
+        )
+        buyer = bill_dict.get("buyer") or {}
+        totals = bill_dict.get("totals") or {}
+        tax_rates = bill_dict.get("tax_rates") or {}
+
+        if document or totals or seller or buyer:
+            return_type = document.get("return_type")
+            return_type = {
+                "sales_return": "credit_note",
+                "purchase_return": "debit_note",
+            }.get(return_type, return_type)
+            fields = {
+                "invoice_number": document.get("invoice_number"),
+                "invoice_date"  : document.get("invoice_date"),
+                "document_type" : document.get("document_type"),
+                "invoice_type"  : document.get("invoice_type"),
+                "return_type"   : return_type,
+                "place_of_supply": document.get("place_of_supply"),
+                "payment_mode"  : document.get("payment_mode"),
+                "amount_in_words": document.get("amount_in_words"),
+                "notes"         : document.get("notes"),
+                "currency"      : document.get("currency"),
+                "vendor_name"   : seller.get("name"),
+                "vendor_gstin"  : seller.get("gstin"),
+                "vendor_pan"    : seller.get("pan"),
+                "vendor_address": seller.get("address"),
+                "buyer_name"    : buyer.get("name"),
+                "buyer_gstin"   : buyer.get("gstin"),
+                "buyer_pan"     : buyer.get("pan"),
+                "buyer_address" : buyer.get("address"),
+                "subtotal"      : totals.get("subtotal"),
+                "taxable_amount": totals.get("taxable_amount"),
+                "discount"      : totals.get("discount"),
+                "cgst_amount"   : totals.get("cgst_amount"),
+                "sgst_amount"   : totals.get("sgst_amount"),
+                "igst_amount"   : totals.get("igst_amount"),
+                "cess_amount"   : totals.get("cess_amount"),
+                "total_tax"     : totals.get("total_tax"),
+                "other_charges" : totals.get("other_charges"),
+                "round_off"     : totals.get("round_off"),
+                "grand_total"   : totals.get("grand_total"),
+                "cgst_rate"     : tax_rates.get("cgst"),
+                "sgst_rate"     : tax_rates.get("sgst"),
+                "igst_rate"     : tax_rates.get("igst"),
+                "cess_rate"     : tax_rates.get("cess"),
+            }
+            for key, value in fields.items():
+                if normalized.get(key) is None and value is not None:
+                    normalized[key] = value
+
+            items = []
+            for item in bill_dict.get("items") or []:
+                normalized_item = dict(item)
+                if normalized_item.get("hsn_sac") is None:
+                    normalized_item["hsn_sac"] = (
+                        normalized_item.get("sac_code")
+                        or normalized_item.get("hsn_code")
+                    )
+                if normalized_item.get("amount") is None:
+                    normalized_item["amount"] = (
+                        normalized_item.get("taxable_amount")
+                        if normalized_item.get("taxable_amount") is not None
+                        else normalized_item.get("total")
+                    )
+                items.append(normalized_item)
+            normalized["items"] = items
+
+        direction = fallback_direction.strip().lower()
+        if direction not in {"input", "output"}:
+            raise ValueError("fallback_direction must be 'input' or 'output'.")
             
-        elif blocks is not None:
-            inv_type = detect_type(blocks)
-            direction = classify_direction(bill_dict, inv_type)
-        else:
-            direction = fallback_direction or "input"
-            
-        bill_dict["direction"] = direction
-        bill_dict["_direction"] = direction
+        normalized["direction"] = direction
+        normalized["_direction"] = direction
         
-        if "_status" not in bill_dict:
-            bill_dict["_status"] = "ok" if _safe_float(bill_dict.get("grand_total")) > 0 else "failed"
+        if "_status" not in normalized:
+            normalized["_status"] = (
+                "ok" if _safe_float(normalized.get("grand_total")) > 0 else "failed"
+            )
         
-        if source_file and "_source_file" not in bill_dict:
-            bill_dict["_source_file"] = source_file
+        if source_file and "_source_file" not in normalized:
+            normalized["_source_file"] = source_file
         
-        return bill_dict
+        return normalized
     
     
     @staticmethod
-    def _run_ocr_and_extract(image_path: str) -> dict:
+    def _run_ocr_and_extract(
+        image_path: str,
+        direction: str,
+    ) -> dict:
         ocr = get_ocr()
         blocks = ocr.ocr_image(image_path)
         bill_dict = parse_invoice(blocks)
-        return RunBill._normalize_bill_dict(bill_dict, blocks=blocks, source_file=image_path)
+        return RunBill._normalize_bill_dict(
+            bill_dict=bill_dict,
+            source_file=image_path,
+            fallback_direction=direction,
+        )
 
 
     @_log_call
@@ -489,7 +563,10 @@ class RunBill:
                     if not bill.source_file:
                         raise ValueError("Bill has neither raw_extracted_data nor source_file")
 
-                    bill_dict = self._run_ocr_and_extract(bill.source_file)
+                    bill_dict = self._run_ocr_and_extract(
+                        bill.source_file,
+                        direction=bill.direction,
+                    )
                     bill.raw_extracted_data = bill_dict
                     session.commit()
                 
@@ -990,6 +1067,7 @@ class FullRun:
         image_paths: List[str],
         bank_path: str,
         run_id: Optional[str] = None,
+        direction: str = "input",
     ) -> Dict[str, Any]:
         """Process uploaded bills, form their bank-facing ledger, then reconcile it.
 
@@ -999,6 +1077,8 @@ class FullRun:
         """
         if not user_id:
             raise ValueError("user_id is required")
+        if direction not in {"input", "output"}:
+            raise ValueError("direction must be 'input' or 'output'")
         if not image_paths:
             raise ValueError("at least one bill image is required")
         if not bank_path or not os.path.isfile(bank_path):
@@ -1018,7 +1098,10 @@ class FullRun:
                 continue
 
             try:
-                extracted = self.bull_pipeleine._run_ocr_and_extract(image_path)
+                extracted = self.bull_pipeleine._run_ocr_and_extract(
+                    image_path,
+                    direction=direction,
+                )
                 bill_id = self.bull_pipeleine.create_bill(
                     user_id=user_id,
                     direction=extracted.get("_direction", "input"),

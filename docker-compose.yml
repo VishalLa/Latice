@@ -121,7 +121,7 @@ services:
       - entry_point.celery_app:celery_app
       - worker
       - -Q
-      - entry_point.queue
+      - entry_point.queue,ocr.queue
       - -n
       - entry@%h
       - -c
@@ -131,7 +131,9 @@ services:
     environment:
       REDIS_URL: ${REDIS_URL}
       STORAGE_DIR: /data/uploads
-    volumes: [bill_uploads:/data/uploads]
+    volumes:
+      - bill_uploads:/data/uploads
+      - ocr_models:/home/appuser/.paddleocr
     healthcheck:
       test: ["CMD-SHELL", "celery -A entry_point.celery_app:celery_app inspect ping -d \"entry@$$HOSTNAME\" -t 10 | grep -q pong"]
       interval: 30s
@@ -237,40 +239,6 @@ services:
       timeout: 15s
       retries: 3
       start_period: 30s
-
-  ocr_worker:
-    <<: *worker
-    profiles: ["next"]
-    build:
-      context: .
-      dockerfile: entry_point/ocr/Dockerfile.ocr
-    image: latice-ocr:${TAG:-latest}
-    command:
-      - celery
-      - -A
-      - entry_point.ocr_celery_app:celery_app
-      - worker
-      - -Q
-      - ocr.queue
-      - -n
-      - ocr@%h
-      - -c
-      - ${OCR_CONCURRENCY:-1}
-      - --max-tasks-per-child=20
-      - --loglevel=info
-    environment:
-      REDIS_URL: ${REDIS_URL}
-      STORAGE_DIR: /data/uploads
-    volumes:
-      - bill_uploads:/data/uploads
-      - ocr_models:/home/appuser/.paddleocr
-    # This profile stays opt-in; OCR task code is still part of the legacy pipeline.
-    healthcheck:
-      test: ["CMD-SHELL", "celery -A entry_point.ocr_celery_app:celery_app inspect ping -d \"ocr@$$HOSTNAME\" -t 10 | grep -q pong"]
-      interval: 30s
-      timeout: 15s
-      retries: 3
-      start_period: 60s
 
 volumes:
   postgres_data:

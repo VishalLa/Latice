@@ -229,13 +229,25 @@ def test_pipeline_bill_status(client, headers, monkeypatch):
 
 def test_pipeline_fullrun(client, headers, monkeypatch, tmp_path):
     bill = SimpleNamespace(config=SimpleNamespace(STORAGE_DIR=str(tmp_path)))
+    queued = {}
     monkeypatch.setattr(pipeline_api, "_get_run_bill", lambda: bill)
-    monkeypatch.setattr(
-        pipeline_api, "enqueue_task", lambda *_args, **_kwargs: Task("full-1")
+    def enqueue_task(_name, args):
+        queued["args"] = args
+        return Task("full-1")
+
+    monkeypatch.setattr(pipeline_api, "enqueue_task", enqueue_task)
+    response = client.post(
+        "/api/pipeline/fullrun",
+        headers=headers,
+        data={
+            "direction": "output",
+            "bank_statement": (BytesIO(b"bank"), "bank.csv"),
+            "bill_files": (BytesIO(b"bill"), "bill.pdf"),
+        },
     )
-    response = client.post("/api/pipeline/fullrun", headers=headers, data={"bank_statement": (BytesIO(b"bank"), "bank.csv"), "bill_files": (BytesIO(b"bill"), "bill.pdf")})
     assert response.status_code == 202
     assert response.json["run_id"] == "full-1"
+    assert queued["args"][-1] == "output"
 
 
 def test_pipeline_gstr1(client, headers, monkeypatch):

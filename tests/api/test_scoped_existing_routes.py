@@ -76,7 +76,12 @@ def env(tmp_path, monkeypatch):
             e.calls.append(("results.find_run", None, {"run_id": run_id, "user_id": user_id}))
             return {"id": run_id}
 
-    monkeypatch.setattr(bills_api, "_get_run_bill", lambda: FakeRunBill())
+    monkeypatch.setattr(bills_api, "_run_bill", FakeRunBill())
+    monkeypatch.setattr(
+        bills_api,
+        "_user_service",
+        SimpleNamespace(list_business_gstins=lambda **_: {"gstins": []}),
+    )
     monkeypatch.setattr(bank_rec_api, "_services", lambda: (None, FakeResults(), FakePosting()))
     monkeypatch.setattr(itc_api, "_itc_service", lambda: itc_svc)
 
@@ -172,12 +177,19 @@ class TestRealRoutesAreScoped:
 
     def test_bill_upload_process_and_status_flow_succeeds(self, env, monkeypatch):
         from api.v1 import pipeline_api
-        from database import BillModel
+        from database import BillModel, BusinessProfileModel
         from service.run_pipelines import RunBill
 
         run_bill = RunBill.__new__(RunBill)
         run_bill.db_manager = env.db
         ledger_calls = {}
+        profile = BusinessProfileModel(
+            user_id="owner",
+            legal_name="Owner Business",
+            gstin=GSTIN,
+            is_default=True,
+        )
+        env.db.run(lambda session: session.add(profile))
 
         class FakeLedgerData:
             def prime_tds_engine_aggregates(self, **kwargs):
@@ -199,7 +211,10 @@ class TestRealRoutesAreScoped:
             assert task_name == "tasks.process_bills"
             bill_id = args[0]
             try:
-                statuses[bill_id] = ("SUCCESS", run_bill.process_bill(bill_id))
+                statuses[bill_id] = (
+                    "SUCCESS",
+                    run_bill.process_bill(bill_id, args[1]),
+                )
             except Exception as exc:
                 statuses[bill_id] = ("FAILURE", exc)
             return SimpleNamespace(id=task_id or bill_id)
@@ -230,7 +245,12 @@ class TestRealRoutesAreScoped:
         uploaded = env.http.post(
             "/api/pipeline/bills",
             headers=env.tokens["owner"],
-            data={"direction": "input", "raw_data": json.dumps(raw)},
+            data={
+                "direction": "input",
+                "gstin": GSTIN,
+                "business_profile_id": profile.id,
+                "raw_data": json.dumps(raw),
+            },
         )
         assert uploaded.status_code == 202
         bill_id = uploaded.get_json()["bill_id"]
@@ -242,6 +262,8 @@ class TestRealRoutesAreScoped:
         assert isinstance(ledger_calls["deductee_key"], str)
         persisted = env.db.run(lambda session: session.query(BillModel).filter_by(id=bill_id).one())
         assert persisted.status == "processed"
+        assert persisted.business_gstin == GSTIN
+        assert persisted.business_profile_id == profile.id
 
     def test_a_gstr3b_commit_is_blocked_on_an_approved_period_but_a_dry_run_is_not(self, env):
         approve_period(env, "gstr3b")

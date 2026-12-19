@@ -212,14 +212,50 @@ def test_bank_journal_approval(client, headers, monkeypatch):
 
 
 def test_pipeline_bill_upload(client, headers, monkeypatch):
-    bill = SimpleNamespace(config=SimpleNamespace(STORAGE_DIR="/tmp"), create_bill=lambda **_: "bill-1")
-    monkeypatch.setattr(pipeline_api, "_get_run_bill", lambda: bill)
-    monkeypatch.setattr(
-        pipeline_api, "enqueue_task", lambda *_args, **_kwargs: Task("bill-1")
+    calls = {}
+
+    def resolve_bill_business(**kwargs):
+        calls["business_request"] = kwargs
+        return {
+            "ok": True,
+            "gstin": "27ABCDE1234F1Z5",
+            "business_profile_id": "profile-1",
+        }
+
+    def create_bill(**kwargs):
+        calls["create_bill"] = kwargs
+        return "bill-1"
+
+    bill = SimpleNamespace(
+        config=SimpleNamespace(STORAGE_DIR="/tmp"),
+        resolve_bill_business=resolve_bill_business,
+        create_bill=create_bill,
     )
-    response = client.post("/api/pipeline/bills", headers=headers, data={"direction": "input", "raw_data": '{"amount": 1}'})
+    monkeypatch.setattr(pipeline_api, "_get_run_bill", lambda: bill)
+    queued = {}
+
+    def enqueue_task(_name, args, task_id=None):
+        queued["args"] = args
+        return Task(task_id or "bill-1")
+
+    monkeypatch.setattr(pipeline_api, "enqueue_task", enqueue_task)
+    response = client.post(
+        "/api/pipeline/bills",
+        headers=headers,
+        data={
+            "direction": "input",
+            "gstin": "27ABCDE1234F1Z5",
+            "business_profile_id": "profile-1",
+            "raw_data": '{"amount": 1}',
+        },
+    )
     assert response.status_code == 202
     assert response.json["bill_id"] == "bill-1"
+    assert calls["business_request"]["gstin"] == "27ABCDE1234F1Z5"
+    assert calls["business_request"]["business_profile_id"] == "profile-1"
+    assert calls["create_bill"]["business_gstin"] == "27ABCDE1234F1Z5"
+    assert calls["create_bill"]["business_profile_id"] == "profile-1"
+    assert queued["args"] == ["bill-1", "27ABCDE1234F1Z5"]
 
 
 def test_pipeline_bill_status(client, headers, monkeypatch):
@@ -228,7 +264,14 @@ def test_pipeline_bill_status(client, headers, monkeypatch):
 
 
 def test_pipeline_fullrun(client, headers, monkeypatch, tmp_path):
-    bill = SimpleNamespace(config=SimpleNamespace(STORAGE_DIR=str(tmp_path)))
+    bill = SimpleNamespace(
+        config=SimpleNamespace(STORAGE_DIR=str(tmp_path)),
+        resolve_bill_business=lambda **_: {
+            "ok": True,
+            "gstin": "27ABCDE1234F1Z5",
+            "business_profile_id": "profile-1",
+        },
+    )
     queued = {}
     monkeypatch.setattr(pipeline_api, "_get_run_bill", lambda: bill)
     def enqueue_task(_name, args):
@@ -247,7 +290,7 @@ def test_pipeline_fullrun(client, headers, monkeypatch, tmp_path):
     )
     assert response.status_code == 202
     assert response.json["run_id"] == "full-1"
-    assert queued["args"][-1] == "output"
+    assert queued["args"][-3:] == ["output", "27ABCDE1234F1Z5", "profile-1"]
 
 
 def test_pipeline_gstr1(client, headers, monkeypatch):

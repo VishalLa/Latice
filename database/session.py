@@ -272,6 +272,7 @@ class DatabaseManager:
             self._migrate_ledger_format_run_uniqueness()
             Base.metadata.create_all(engine)
             self._migrate_user_gstin()
+            self._migrate_bill_business_selection()
             self._migrate_run_scoped_reconciliation_auxiliary_rows()
 
         self.execute_raw(_init)
@@ -294,6 +295,32 @@ class DatabaseManager:
                     f"ADD COLUMN {quote('gstin')} VARCHAR(15)"
                 )
             )
+
+    def _migrate_bill_business_selection(self) -> None:
+        """Add the selected business identity to existing bill tables."""
+        inspector = inspect(self.engine)
+        if not inspector.has_table("bill"):
+            return
+
+        columns = {column["name"] for column in inspector.get_columns("bill")}
+        quote = self.engine.dialect.identifier_preparer.quote
+        with self.engine.begin() as connection:
+            if "business_profile_id" not in columns:
+                connection.execute(
+                    text(
+                        f"ALTER TABLE {quote('bill')} "
+                        f"ADD COLUMN {quote('business_profile_id')} VARCHAR(36) "
+                        f"REFERENCES {quote('business_profile')} ({quote('id')}) "
+                        "ON DELETE SET NULL"
+                    )
+                )
+            if "business_gstin" not in columns:
+                connection.execute(
+                    text(
+                        f"ALTER TABLE {quote('bill')} "
+                        f"ADD COLUMN {quote('business_gstin')} VARCHAR(15)"
+                    )
+                )
 
     def _migrate_run_scoped_reconciliation_auxiliary_rows(self) -> None:
         """Associate ignored and audit rows with their reconciliation run."""

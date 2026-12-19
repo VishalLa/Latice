@@ -1,24 +1,23 @@
 from __future__ import annotations
 
 from entry_point import (
-    Block,
-    detect_type,
     get_direction,
-    parse_invoice,
+    parse_bill_text,
 )
+from entry_point.ocr.bills import bill_parser
 from service import run_pipelines
 from service.run_pipelines import RunBill
 
 
-def test_get_direction_uses_own_gstin_party_match() -> None:
+def test_get_direction_uses_provided_gstin_party_match() -> None:
     bill = {
         "seller": {"gstin": "SELLERGSTIN"},
         "buyer": {"gstin": "BUYERGSTIN"},
     }
 
-    assert get_direction(bill, own_gstin="SELLERGSTIN") == "sale"
-    assert get_direction(bill, own_gstin="BUYERGSTIN") == "purchase"
-    assert get_direction(bill, own_gstin="OTHERGSTIN") is None
+    assert get_direction(bill, provided_gstin="SELLERGSTIN") == "sale"
+    assert get_direction(bill, provided_gstin="BUYERGSTIN") == "purchase"
+    assert get_direction(bill, provided_gstin="OTHERGSTIN") is None
 
 
 def test_get_direction_uses_explicit_direction_and_purchase_order() -> None:
@@ -27,11 +26,22 @@ def test_get_direction_uses_explicit_direction_and_purchase_order() -> None:
     assert get_direction({"document": {"document_type": "Purchase Order"}}) == "purchase"
 
 
-def test_bill_parser_has_block_compatibility_helpers() -> None:
-    blocks = [Block(0, 0, "IRN: abc123", 0.99)]
+def test_parser_passes_provided_gstin_to_direction_detection(monkeypatch) -> None:
+    seen = {}
 
-    assert detect_type(blocks) == "einvoice"
-    assert "document" in parse_invoice(blocks)
+    def fake_get_direction(_bill, provided_gstin=None):
+        seen["gstin"] = provided_gstin
+        return "sale"
+
+    monkeypatch.setattr(bill_parser, "get_direction", fake_get_direction)
+
+    result = parse_bill_text(
+        "Invoice No: INV-1\nTotal: INR 100",
+        provided_gstin="SELLERGSTIN",
+    )
+
+    assert seen["gstin"] == "SELLERGSTIN"
+    assert result["direction"] == "sale"
 
 
 def test_normalize_bill_dict_flattens_parser_result_for_ledger() -> None:
@@ -90,33 +100,35 @@ def test_normalize_bill_dict_flattens_parser_result_for_ledger() -> None:
     assert bill["items"][0]["amount"] == 100.0
 
 
-def test_normalize_bill_dict_uses_user_direction_over_parser_value() -> None:
+def test_normalize_bill_dict_uses_detected_direction_over_fallback() -> None:
     bill = RunBill._normalize_bill_dict(
         {"direction": "sale", "grand_total": 10.0},
         fallback_direction="input",
     )
 
-    assert bill["direction"] == "input"
-    assert bill["_direction"] == "input"
+    assert bill["direction"] == "output"
+    assert bill["_direction"] == "output"
 
 
-def test_run_ocr_and_extract_uses_user_direction(monkeypatch) -> None:
-    class FakeOCR:
-        @staticmethod
-        def ocr_image(_image_path):
-            return [Block(0, 0, "Invoice", 0.99)]
+def test_run_ocr_and_extract_passes_gstin_to_parser(monkeypatch) -> None:
+    seen = {}
 
-    monkeypatch.setattr(run_pipelines, "get_ocr", lambda: FakeOCR())
-    monkeypatch.setattr(
-        run_pipelines,
-        "parse_invoice",
-        lambda _blocks: {
+    def fake_run_bill_extractor(file_path, provided_gstin):
+        seen["file_path"] = file_path
+        seen["gstin"] = provided_gstin
+        return {
             "direction": "sale",
             "document": {},
             "totals": {"grand_total": 10.0},
-        },
-    )
-    bill = RunBill._run_ocr_and_extract("invoice.pdf", direction="input")
+        }
 
-    assert bill["direction"] == "input"
-    assert bill["_direction"] == "input"
+    monkeypatch.setattr(run_pipelines, "run_bill_extractor", fake_run_bill_extractor)
+    bill = RunBill._run_ocr_and_extract(
+        "invoice.pdf",
+        direction="input",
+        gstin="SELLERGSTIN",
+    )
+
+    assert seen == {"file_path": "invoice.pdf", "gstin": "SELLERGSTIN"}
+    assert bill["direction"] == "output"
+    assert bill["_direction"] == "output"

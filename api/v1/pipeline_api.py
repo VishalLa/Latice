@@ -48,17 +48,33 @@ def _task_status(task_id: str):
 @api_decrator("heavy")
 def upload_bill():
     direction = request.form.get("direction", "input").lower()
-    gstin = request.args.get("gstin").strip()
     if scoped_user_id()[1] == "test":
         return jsonify({
             "ok": False,
             "message": "This account is only of test prupose you cannot run any pipeleine"
         }), 403
-    
+
     if direction not in {"input", "output"}:
         return jsonify({
             "ok": False,
             "error": "direction must be input or output"
+        }), 400
+
+    user_id = scoped_user_id()[0]
+    requested_gstin = request.form.get("gstin") or request.args.get("gstin")
+    business_profile_id = (
+        request.form.get("business_profile_id")
+        or request.args.get("business_profile_id")
+    )
+    business = _get_run_bill().resolve_bill_business(
+        user_id=user_id,
+        gstin=requested_gstin,
+        business_profile_id=business_profile_id,
+    )
+    if not business.get("ok"):
+        return jsonify({
+            "ok": False,
+            "error": business.get("error", "Invalid business selection.")
         }), 400
 
     source_path: Optional[str] = None
@@ -96,13 +112,19 @@ def upload_bill():
         }), 400
 
     bill_id = _get_run_bill().create_bill(
-        user_id=scoped_user_id()[0],
+        user_id=user_id,
         direction=direction,
         source_file=source_path,
         raw_extracted_data=raw_data,
+        business_gstin=business["gstin"],
+        business_profile_id=business["business_profile_id"],
     )
     
-    task = enqueue_task("tasks.process_bills", args=[bill_id, gstin], task_id=bill_id)
+    task = enqueue_task(
+        "tasks.process_bills",
+        args=[bill_id, business["gstin"]],
+        task_id=bill_id,
+    )
     return jsonify({
         "ok": True,
         "bill_id": bill_id,
@@ -139,9 +161,12 @@ def bill_status(bill_id: str):
 def fullrun():
     """Upload bills and a bank statement for the bill-to-reconciliation flow."""
     direction = request.form.get("direction", "input").lower()
-    bank_file = request.files.get("bank_statement") or request.files.get("bank_file")
-    bill_files = request.files.getlist("bill_files") or request.files.getlist("bills")
-    
+    user_id = scoped_user_id()[0]
+    requested_gstin = request.form.get("gstin") or request.args.get("gstin")
+    business_profile_id = (
+        request.form.get("business_profile_id")
+        or request.args.get("business_profile_id")
+    )
     if scoped_user_id()[1] == "test":
         return jsonify({
             "ok": False,
@@ -152,6 +177,17 @@ def fullrun():
             "ok": False,
             "error": "direction must be input or output",
         }), 400
+
+    business = _get_run_bill().resolve_bill_business(
+        user_id=user_id,
+        gstin=requested_gstin,
+        business_profile_id=business_profile_id,
+    )
+    if not business.get("ok"):
+        return jsonify({"ok": False, "error": business.get("error", "Invalid business selection.")}), 400
+
+    bank_file = request.files.get("bank_statement") or request.files.get("bank_file")
+    bill_files = request.files.getlist("bill_files") or request.files.getlist("bills")
 
     if not bank_file or not bank_file.filename:
         return jsonify({
@@ -212,7 +248,14 @@ def fullrun():
 
     task = enqueue_task(
         "tasks.run_full_pipeline",
-        args=[scoped_user_id()[0], image_paths, bank_path, direction],
+        args=[
+            user_id,
+            image_paths,
+            bank_path,
+            direction,
+            business["gstin"],
+            business["business_profile_id"],
+        ],
     )
     
     return jsonify({

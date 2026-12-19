@@ -66,3 +66,20 @@ def test_init_db_adds_gstin_to_existing_user_table(tmp_path) -> None:
     columns = {column["name"] for column in inspect(db.engine).get_columns("user")}
     assert "gstin" in columns
     db.dispose()
+
+
+def test_init_db_adds_business_selection_to_existing_bill_table(tmp_path) -> None:
+    db = DatabaseManager(f"sqlite:///{tmp_path / 'legacy-bill.db'}")
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                'CREATE TABLE "bill" '
+                '(id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36) NOT NULL)'
+            )
+        )
+
+    db.init_db()
+
+    columns = {column["name"] for column in inspect(db.engine).get_columns("bill")}
+    assert {"business_profile_id", "business_gstin"} <= columns
+    db.dispose()

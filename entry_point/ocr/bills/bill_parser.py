@@ -1569,11 +1569,11 @@ def parse_bill_text(
             if t["grand_total"] is None:
                 t["grand_total"] = _money(mapped["total"])
 
-    direction = get_direction(result, own_gstin=provided_gstin)
+    direction = get_direction(result, provided_gstin=provided_gstin)
     if direction:
         result["direction"] = direction
     elif provided_gstin:
-        warnings.append("own_gstin matches neither seller nor buyer GSTIN; direction left empty.")
+        warnings.append("provided_gstin matches neither seller nor buyer GSTIN; direction left empty.")
 
     _finalise_and_validate(result, stated, interstate, text)
     return result

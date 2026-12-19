@@ -83,7 +83,7 @@ _RPC_METHODS = {
         "register", "login", "verify_email", "logout", "get_user",
         "delete_account", "list_business_gstins"
     },
-    "run_bill": {"create_bill", "list_bills"},
+    "run_bill": {"create_bill", "list_bills", "resolve_bill_business"},
     "result": {
         "get_run_for_user", "list_runs_for_user", "find_run",
         "get_data_from_db", "delete_run_for_user",

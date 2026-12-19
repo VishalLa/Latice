@@ -21,9 +21,13 @@ def get_shared_run_bill() -> RunBill:
     max_retries=3,
     name="tasks.process_bills"
 )
-def process_bill(self, bill_id: str) -> Dict[str, Any]:
+def process_bill(
+    self,
+    bill_id: str,
+    gstin: Optional[str] = None,
+) -> Dict[str, Any]:
     try:
-        return get_shared_run_bill().process_bill(bill_id=bill_id)
+        return get_shared_run_bill().process_bill(bill_id=bill_id, gstin=gstin)
     except Exception as exc:
         raise self.retry(exc=exc, countdown=10)
 

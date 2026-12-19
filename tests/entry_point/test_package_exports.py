@@ -4,7 +4,6 @@ import entry_point
 from entry_point import (
     Block,
     OCR,
-    detect_type,
     get_direction,
     get_ocr,
     gstin_checksum_ok,
@@ -12,7 +11,6 @@ from entry_point import (
     parse_amount,
     parse_bill_text,
     parse_date,
-    parse_invoice,
     run_bill_extractor,
     words_to_number,
 )
@@ -25,9 +23,7 @@ def test_bill_parser_helpers_are_exported_from_entry_point() -> None:
     assert parse_bill_text is bill_parser_parse_bill_text
     assert entry_point.Block is Block
     assert entry_point.OCR is OCR
-    assert entry_point.detect_type is detect_type
     assert entry_point.get_direction is get_direction
-    assert entry_point.parse_invoice is parse_invoice
     assert entry_point.get_ocr is get_ocr
     assert entry_point.parse_bill_text is parse_bill_text
     assert entry_point.parse_amount is parse_amount

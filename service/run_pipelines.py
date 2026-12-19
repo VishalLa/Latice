@@ -26,6 +26,8 @@ from database import (
     BillModel,
     JournalEntryModel,
     BusinessProfileModel,
+    User,
+    UserType,
     ItcEventModel,
     ItcPeriodModel,
     BillPaymentModel,
@@ -366,7 +368,130 @@ class RunBill:
                 BusinessProfileModel.is_default.is_(True)
             ).order_by(BusinessProfileModel.created_at).first()
         )
-        
+
+    @staticmethod
+    def _normalized_gstin(gstin: Optional[str]) -> Optional[str]:
+        value = "".join((gstin or "").split()).upper()
+        return value or None
+
+    @staticmethod
+    def _resolve_bill_business(
+        session: Session,
+        user_id: str,
+        gstin: Optional[str] = None,
+        business_profile_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        user = session.get(User, user_id)
+        if user is None:
+            return {"ok": False, "error": "User not found."}
+
+        requested_gstin = RunBill._normalized_gstin(gstin)
+        user_gstin = RunBill._normalized_gstin(user.gstin)
+
+        if business_profile_id:
+            profile = session.query(BusinessProfileModel).filter(
+                BusinessProfileModel.id == business_profile_id,
+                BusinessProfileModel.user_id == user_id,
+            ).one_or_none()
+            if profile is None:
+                return {
+                    "ok": False,
+                    "error": "Business profile not found."
+                }
+            profile_gstin = RunBill._normalized_gstin(profile.gstin)
+            if requested_gstin and requested_gstin != profile_gstin:
+                return {
+                    "ok": False,
+                    "error": "GSTIN does not match the selected business profile.",
+                }
+            return {
+                "ok": True,
+                "gstin": profile_gstin,
+                "business_profile_id": profile.id,
+            }
+
+        if requested_gstin:
+            if requested_gstin == user_gstin:
+                return {
+                    "ok": True,
+                    "gstin": user_gstin,
+                    "business_profile_id": None,
+                }
+
+            profile = session.query(BusinessProfileModel).filter(
+                BusinessProfileModel.user_id == user_id,
+                BusinessProfileModel.gstin == requested_gstin,
+            ).one_or_none()
+            if profile is None:
+                return {
+                    "ok": False,
+                    "error": "GSTIN is not associated with this user.",
+                }
+            return {
+                "ok": True,
+                "gstin": requested_gstin,
+                "business_profile_id": profile.id,
+            }
+
+        if user.user_type == UserType.INDIVIDUAL and user_gstin:
+            return {
+                "ok": True,
+                "gstin": user_gstin,
+                "business_profile_id": None,
+            }
+
+        profile = RunBill._default_profile(session, user_id)
+        if profile is None:
+            profile = session.query(BusinessProfileModel).filter(
+                BusinessProfileModel.user_id == user_id
+            ).order_by(BusinessProfileModel.created_at).first()
+        if profile is not None:
+            return {
+                "ok": True,
+                "gstin": RunBill._normalized_gstin(profile.gstin),
+                "business_profile_id": profile.id,
+            }
+
+        return {
+            "ok": True,
+            "gstin": user_gstin,
+            "business_profile_id": None,
+        }
+
+    @_log_call
+    def resolve_bill_business(
+        self,
+        user_id: str,
+        gstin: Optional[str] = None,
+        business_profile_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self.db_manager.run(
+            lambda session: self._resolve_bill_business(
+                session,
+                user_id,
+                gstin=gstin,
+                business_profile_id=business_profile_id,
+            )
+        )
+
+    @staticmethod
+    def _profile_for_bill(
+        session: Session,
+        bill: BillModel,
+    ) -> Optional[BusinessProfileModel]:
+        if bill.business_profile_id:
+            return session.query(BusinessProfileModel).filter(
+                BusinessProfileModel.id == bill.business_profile_id,
+                BusinessProfileModel.user_id == bill.user_id,
+            ).one_or_none()
+        if bill.business_gstin:
+            profile = session.query(BusinessProfileModel).filter(
+                BusinessProfileModel.user_id == bill.user_id,
+                BusinessProfileModel.gstin == bill.business_gstin,
+            ).one_or_none()
+            if profile is not None:
+                return profile
+        return RunBill._default_profile(session, bill.user_id)
     
     @staticmethod
     def _normalize_bill_dict(
@@ -448,10 +573,15 @@ class RunBill:
                 items.append(normalized_item)
             normalized["items"] = items
 
-        direction = fallback_direction.strip().lower()
-        if direction not in {"input", "output"}:
+        fallback = fallback_direction.strip().lower()
+        if fallback not in {"input", "output"}:
             raise ValueError("fallback_direction must be 'input' or 'output'.")
-            
+        parser_direction = str(normalized.get("direction") or "").strip().lower()
+        direction = {
+            "sale": "output",
+            "purchase": "input",
+        }.get(parser_direction, fallback)
+
         normalized["direction"] = direction
         normalized["_direction"] = direction
         
@@ -490,11 +620,15 @@ class RunBill:
         direction: str,
         source_file: Optional[str] = None,
         raw_extracted_data: Optional[dict] = None,
+        business_gstin: Optional[str] = None,
+        business_profile_id: Optional[str] = None,
     ) -> str:
         def _op(session: Session) -> str:
             bill = BillModel(
                 user_id=user_id,
                 direction=direction,
+                business_gstin=business_gstin,
+                business_profile_id=business_profile_id,
                 source_file=source_file,
                 raw_extracted_data=raw_extracted_data,
                 status="pending",
@@ -530,6 +664,8 @@ class RunBill:
                         "vendor_name": bill.vendor_name,
                         "invoice_number": bill.invoice_number,
                         "direction": bill.direction,
+                        "business_gstin": bill.business_gstin,
+                        "business_profile_id": bill.business_profile_id,
                         "bill_date": bill.bill_date.isoformat() if bill.bill_date else None,
                         "status": bill.status,
                         "error_message": bill.error_message,
@@ -543,7 +679,11 @@ class RunBill:
     
     
     @_log_call
-    def process_bill(self, bill_id: str, gstin: str) -> Dict[str, Any]:
+    def process_bill(
+        self,
+        bill_id: str,
+        gstin: Optional[str] = None,
+    ) -> Dict[str, Any]:
 
         def _op(session: Session) -> Dict[str, Any]:
             bill = session.query(BillModel).filter(
@@ -556,6 +696,17 @@ class RunBill:
                 }
 
             try:
+                if bill.business_gstin is None and bill.business_profile_id is None:
+                    business = self._resolve_bill_business(
+                        session,
+                        bill.user_id,
+                        gstin=gstin,
+                    )
+                    if not business["ok"]:
+                        raise ValueError(business["error"])
+                    bill.business_gstin = business["gstin"]
+                    bill.business_profile_id = business["business_profile_id"]
+
                 bill_dict = bill.raw_extracted_data
                 if not bill_dict:
                     if not bill.source_file:
@@ -564,7 +715,7 @@ class RunBill:
                     bill_dict = self._run_ocr_and_extract(
                         bill.source_file,
                         direction=bill.direction,
-                        gstin=gstin
+                        gstin=bill.business_gstin,
                     )
                     bill.raw_extracted_data = bill_dict
                     session.commit()
@@ -589,10 +740,12 @@ class RunBill:
                     return {
                         "status": "failed",
                         "bill_id": bill_id,
+                        "direction": bill.direction,
+                        "business_gstin": bill.business_gstin,
                         "reason": bill.error_message
                     }
 
-                profile = self._default_profile(session=session, user_id=bill.user_id)
+                profile = self._profile_for_bill(session, bill)
                 tds_engine = TDSEngine(
                     financial_year=fy_label_for_date(journal_entry.date),
                     deductor_tan=profile.tan if profile else None,
@@ -643,6 +796,9 @@ class RunBill:
                     "status": "success",
                     "bill_id": bill_id,
                     "journal_entry_id": journal_model.entry_id,
+                    "direction": bill.direction,
+                    "business_gstin": bill.business_gstin,
+                    "business_profile_id": bill.business_profile_id,
                     "tds_applied": bool(tds_model),
                     "tds_entry_id": tds_model.entry_id if tds_model else None,
                     "warnings": tds_result.warnings,
@@ -1067,7 +1223,8 @@ class FullRun:
         bank_path: str,
         run_id: Optional[str] = None,
         direction: str = "input",
-        gstin: Optional[str] = None 
+        gstin: Optional[str] = None,
+        business_profile_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Process uploaded bills, form their bank-facing ledger, then reconcile it.
 
@@ -1083,6 +1240,16 @@ class FullRun:
             raise ValueError("at least one bill image is required")
         if not bank_path or not os.path.isfile(bank_path):
             raise ValueError("bank_path must reference an uploaded bank statement")
+
+        business = self.bull_pipeleine.resolve_bill_business(
+            user_id=user_id,
+            gstin=gstin,
+            business_profile_id=business_profile_id,
+        )
+        if not business["ok"]:
+            raise ValueError(business["error"])
+        gstin = business["gstin"]
+        business_profile_id = business["business_profile_id"]
 
         run_id = run_id or uuid.uuid4().hex
         bill_results: List[Dict[str, Any]] = []
@@ -1108,6 +1275,8 @@ class FullRun:
                     direction=extracted.get("_direction", "input"),
                     source_file=image_path,
                     raw_extracted_data=extracted,
+                    business_gstin=gstin,
+                    business_profile_id=business_profile_id,
                 )
                 
                 result = self.bull_pipeleine.process_bill(bill_id)

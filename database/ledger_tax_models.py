@@ -28,6 +28,11 @@ class BillModel(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("user.id"), nullable=False, index=True)
+    business_profile_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("business_profile.id", ondelete="SET NULL"),
+        index=True,
+    )
+    business_gstin: Mapped[Optional[str]] = mapped_column(String(15))
 
     source_file: Mapped[Optional[str]] = mapped_column(String(512))
     invoice_number: Mapped[Optional[str]] = mapped_column(String(128))

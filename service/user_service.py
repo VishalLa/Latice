@@ -288,5 +288,5 @@ class UserService:
                 "business_gstin_list": business_profile_gstin
             }
             
-        return self.db_manager(_op)
+        return self.db_manager.run(_op)
 

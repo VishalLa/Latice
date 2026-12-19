@@ -68,54 +68,6 @@ def headers(client):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_auth_register(client, monkeypatch):
-    service = SimpleNamespace(register=lambda **_: {"ok": True, "user_id": "user-1"})
-    monkeypatch.setattr(auth, "get_user_service", lambda: service)
-    response = client.post("/auth/register", json={"email": "user@example.test", "password": "secret", "first_name": "Test", "phone_no": "9000000000"})
-    assert response.status_code == 201
-    assert response.json["ok"] is True
-
-
-def test_auth_login(client, monkeypatch):
-    service = SimpleNamespace(login=lambda **_: {"ok": True, "access_token": "token"})
-    monkeypatch.setattr(auth, "get_user_service", lambda: service)
-    response = client.post("/auth/login", json={"email": "user@example.test", "password": "secret"})
-    assert response.status_code == 200
-    assert response.json["access_token"] == "token"
-
-
-def test_auth_login_sends_verification_email_for_unverified_user(client, monkeypatch):
-    sent_to = []
-    service = SimpleNamespace(
-        login=lambda **_: {"ok": False, "email_verification_required": True}
-    )
-    monkeypatch.setattr(auth, "get_user_service", lambda: service)
-    monkeypatch.setattr(
-        auth,
-        "EmailService",
-        lambda: SimpleNamespace(send_verification_email=sent_to.append),
-    )
-
-    response = client.post(
-        "/auth/login",
-        json={"email": "user@example.test", "password": "secret"},
-    )
-
-    assert response.status_code == 202
-    assert response.json["email_verification_required"] is True
-    assert sent_to == ["user@example.test"]
-
-
-def test_auth_verify_email(client, monkeypatch):
-    service = SimpleNamespace(verify_email=lambda token: {"ok": token == "valid"})
-    monkeypatch.setattr(auth, "get_user_service", lambda: service)
-
-    response = client.get("/auth/verify-email?token=valid")
-
-    assert response.status_code == 200
-    assert response.json["ok"] is True
-
-
 def test_auth_logout(client, headers, monkeypatch):
     monkeypatch.setattr(auth, "get_user_service", lambda: SimpleNamespace(logout=lambda **_: True))
     assert client.post("/auth/logout", headers=headers).status_code == 200

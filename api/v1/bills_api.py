@@ -14,7 +14,7 @@ _run_bill: Optional[ServiceClient] = None
 _user_service: Optional[ServiceClient] = None
 
 def _get_service() -> Tuple[ServiceClient, ServiceClient]:
-    global _run_bill
+    global _run_bill, _user_service
     if _run_bill is None:
         _run_bill = ServiceClient("run_bill")
         

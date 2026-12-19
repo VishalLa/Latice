@@ -68,7 +68,8 @@ def test_hdfc_pdf_rows_load_as_schema_records(
     source = tmp_path / "statement.pdf"
     source.write_bytes(b"synthetic pdf placeholder")
     monkeypatch.setattr(
-        "entry_point.ocr.pipeline.extract_pdf_pages", lambda *args, **kwargs: [page]
+        "Backend.entry_point.ocr.ledger.pipeline.extract_pdf_pages",
+        lambda *args, **kwargs: [page],
     )
     document = extract_document(source, tmp_path / "output")
     loaded = load_processed_document(document)
@@ -246,7 +247,8 @@ def test_failed_running_balances_quarantine_and_refuse_loading(
     source = tmp_path / "bad-statement.pdf"
     source.write_bytes(b"synthetic pdf placeholder")
     monkeypatch.setattr(
-        "entry_point.ocr.pipeline.extract_pdf_pages", lambda *args, **kwargs: [page]
+        "Backend.entry_point.ocr.ledger.pipeline.extract_pdf_pages",
+        lambda *args, **kwargs: [page],
     )
 
     document = extract_document(source, tmp_path / "output")

@@ -20,7 +20,7 @@ class PaddlePageOCR:
             ) from exc
             
         try:    # PaddleOCR 3.x
-            self.ocr = PaddleOCR(
+            self._engine = PaddleOCR(
                 lang=lang,
                 use_doc_orientation_classify=False,
                 use_doc_unwarping=False,
@@ -28,7 +28,7 @@ class PaddlePageOCR:
                 use_gpu=use_gpu
             ) 
         except Exception:   # PaddleOCR 2.x
-            self.ocr = PaddleOCR(
+            self._engine = PaddleOCR(
                 use_angle_cls=True, 
                 lang=lang,
                 show_log=False, 

@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from schema import BankStatement, LedgerFormat
 
-from ledger_handler import load_bank_statement, load_ledger
+from entry_point import load_bank_statement, load_ledger
 
 from .classification import classify_document
 from .bank_parser import parser_for_layout

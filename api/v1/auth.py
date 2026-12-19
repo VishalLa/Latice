@@ -15,8 +15,6 @@ from flask_jwt_extended import (
 from service.email_service import EmailService
 from service.client import ServiceClient
 
-from app.shared.logging_utils import log_call as _log_call
-from app.rate_limit import fail_closed, rate_limit
 from app.shared.validation import is_valid_email
 
 from ..helper import api_decrator
@@ -56,9 +54,7 @@ def role_required(role: str):
 
 
 @app.route('/register', methods=['POST'])
-@fail_closed
-@rate_limit("auth")
-@_log_call
+@api_decrator("auth")
 def register_user():
     data = request.json or {}
 
@@ -97,9 +93,7 @@ def register_user():
 
 
 @app.route("/login", methods=["POST"])
-@fail_closed
-@rate_limit("auth")
-@_log_call
+@api_decrator("auth")
 def login_user():
     data = request.get_json(silent=True) or {}
     email = data.get("email")
@@ -136,9 +130,7 @@ def login_user():
 
 
 @app.route("/verify-email", methods=["GET"])
-@fail_closed
-@rate_limit("auth")
-@_log_call
+@api_decrator("auth")
 def verify_email():
     token = request.args.get("token")
     if not token:

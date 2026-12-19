@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import enum
 from datetime import date as date_, datetime
-from typing import List, Optional
+from typing import List, Optional, TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
-    Boolean,
     Date,
     DateTime,
     Enum as SAEnum,
@@ -20,6 +19,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .base import Base, _uuid
+if TYPE_CHECKING:
+    from .user import User
 
 class LedgerSource(str, enum.Enum):
     AUTO = "auto"      

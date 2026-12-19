@@ -271,9 +271,29 @@ class DatabaseManager:
                     self._migrate_legacy_sessions_table()
             self._migrate_ledger_format_run_uniqueness()
             Base.metadata.create_all(engine)
+            self._migrate_user_gstin()
             self._migrate_run_scoped_reconciliation_auxiliary_rows()
 
         self.execute_raw(_init)
+
+    def _migrate_user_gstin(self) -> None:
+        """Add the optional GSTIN field to existing user tables."""
+        inspector = inspect(self.engine)
+        if not inspector.has_table("user"):
+            return
+
+        columns = {column["name"] for column in inspector.get_columns("user")}
+        if "gstin" in columns:
+            return
+
+        quote = self.engine.dialect.identifier_preparer.quote
+        with self.engine.begin() as connection:
+            connection.execute(
+                text(
+                    f"ALTER TABLE {quote('user')} "
+                    f"ADD COLUMN {quote('gstin')} VARCHAR(15)"
+                )
+            )
 
     def _migrate_run_scoped_reconciliation_auxiliary_rows(self) -> None:
         """Associate ignored and audit rows with their reconciliation run."""

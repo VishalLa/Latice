@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from entry_point.ocr.bills import (
+from entry_point import (
     Block,
     detect_type,
     get_direction,

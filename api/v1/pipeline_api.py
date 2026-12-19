@@ -48,6 +48,7 @@ def _task_status(task_id: str):
 @api_decrator("heavy")
 def upload_bill():
     direction = request.form.get("direction", "input").lower()
+    gstin = request.args.get("gstin").strip()
     if scoped_user_id()[1] == "test":
         return jsonify({
             "ok": False,
@@ -101,7 +102,7 @@ def upload_bill():
         raw_extracted_data=raw_data,
     )
     
-    task = enqueue_task("tasks.process_bills", args=[bill_id], task_id=bill_id)
+    task = enqueue_task("tasks.process_bills", args=[bill_id, gstin], task_id=bill_id)
     return jsonify({
         "ok": True,
         "bill_id": bill_id,

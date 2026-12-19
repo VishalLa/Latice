@@ -81,7 +81,7 @@ def _jsonable(value: Any) -> Any:
 _RPC_METHODS = {
     "user": {
         "register", "login", "verify_email", "logout", "get_user",
-        "delete_account",
+        "delete_account", "list_business_gstins"
     },
     "run_bill": {"create_bill", "list_bills"},
     "result": {

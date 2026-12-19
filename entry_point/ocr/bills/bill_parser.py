@@ -1411,14 +1411,14 @@ def _finalise_and_validate(
     
 def get_direction(
     bill: Dict[str, Any],
-    own_gstin: Optional[str] = None,
+    provided_gstin: Optional[str] = None,
 ) -> Optional[str]:
     """Return whether the bill is a sale or purchase from the business's perspective."""
     seller = bill.get("seller") or bill.get("supplier") or bill.get("vendor") or {}
     buyer = bill.get("buyer") or {}
 
-    if own_gstin:
-        own = own_gstin.strip().upper()
+    if provided_gstin:
+        own = provided_gstin.strip().upper()
         seller_gstin = str(seller.get("gstin") or bill.get("vendor_gstin") or "").strip().upper()
         buyer_gstin = str(buyer.get("gstin") or bill.get("buyer_gstin") or "").strip().upper()
         if seller_gstin == own:
@@ -1441,56 +1441,16 @@ def get_direction(
     return None
 
 
-def detect_type(blocks: List[Block]) -> str:
-    full = " ".join(block.text for block in blocks).lower()
-
-    if re.search(r"\birn\b", full) or re.search(r"\back\s*(no|date)\b", full):
-        return "einvoice"
-
-    pos_score = sum(
-        (
-            any(k in full for k in ("grand total", "total billing amount", "billing amount")),
-            "cashier" in full,
-            "station id" in full,
-            "bill no" in full and len(blocks) < 80,
-            "quick service" in full,
-            "e & oe" in full or "e&oe" in full,
-            "uom" in full,
-        )
-    )
-    if pos_score >= 2:
-        return "pos"
-
-    ecommerce_keywords = (
-        "forward invoice",
-        "blink commerce",
-        "cloudtail",
-        "appario",
-        "flipkart",
-        "amazon",
-        "order id",
-        "shipped by",
-        "fulfilled by",
-    )
-    if any(keyword in full for keyword in ecommerce_keywords):
-        return "ecommerce"
-    return "structured"
-
-
-def parse_invoice(blocks: List[Block]) -> Dict[str, Any]:
-    """Parse OCR blocks through the structured bill-text parser."""
-    return parse_bill_text(OCR.blocks_to_text(blocks))
-
 
 def parse_bill_text(
     raw_text: str, 
-    own_gstin: Optional[str] = None,
+    provided_gstin: Optional[str] = None,
     infer_hsn: bool = True
 ) -> Dict[str, Any]:
     """
     Parse OCR text of an Indian bill/invoice into the structured accounting schema.
 
-    `own_gstin` (optional) is your business's GSTIN; it lets the parser set `direction`
+    `provided_gstin` (optional) is your business's GSTIN; it lets the parser set `direction`
     to "sale" (you are the seller) or "purchase" (you are the buyer).
     `infer_hsn` (default True) fills a missing HSN/SAC from HSN_KEYWORD_MAP using the item
     description; each inferred code is listed in `warnings`. Set False to leave them empty.
@@ -1609,10 +1569,10 @@ def parse_bill_text(
             if t["grand_total"] is None:
                 t["grand_total"] = _money(mapped["total"])
 
-    direction = get_direction(result, own_gstin=own_gstin)
+    direction = get_direction(result, own_gstin=provided_gstin)
     if direction:
         result["direction"] = direction
-    elif own_gstin:
+    elif provided_gstin:
         warnings.append("own_gstin matches neither seller nor buyer GSTIN; direction left empty.")
 
     _finalise_and_validate(result, stated, interstate, text)

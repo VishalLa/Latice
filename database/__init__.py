@@ -3,7 +3,7 @@ from __future__ import annotations
 from .base import Base, _uuid
 from .session import DatabaseManager
 
-from .user import User, UserRole, UserStatus
+from .user import User, UserRole, UserStatus, UserType
 
 from .auth_model import RevokedTokenModel
 
@@ -52,6 +52,7 @@ __all__ = [
     "User",
     "UserRole",
     "UserStatus",
+    "UserType",
     "RevokedTokenModel",
 
     "LedgerSource",

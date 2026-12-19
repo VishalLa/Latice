@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, _uuid
+
+if TYPE_CHECKING:
+    from .user import User
+
 
 class BusinessProfileModel(Base):
 
@@ -39,3 +43,5 @@ class BusinessProfileModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), default=datetime.utcnow, onupdate=datetime.utcnow
     )
+
+    user: Mapped["User"] = relationship(back_populates="business_profiles")

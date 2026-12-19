@@ -31,11 +31,7 @@ from database import (
     BillPaymentModel,
 )
 
-from entry_point.ledger_handler import load_bank_statement, load_ledger
-from entry_point.ocr.bills import get_ocr
-from entry_point.ocr.bills.bill_parser import (
-    parse_invoice,
-)
+from entry_point import load_bank_statement, load_ledger, run_bill_extractor
 from schema import journal_entries_to_ledger_records
 
 from .bank_rec_service.store_bank_rec_data import PushBankRecData
@@ -474,10 +470,12 @@ class RunBill:
     def _run_ocr_and_extract(
         image_path: str,
         direction: str,
+        gstin: Optional[str] = None
     ) -> dict:
-        ocr = get_ocr()
-        blocks = ocr.ocr_image(image_path)
-        bill_dict = parse_invoice(blocks)
+        bill_dict = run_bill_extractor(
+            file_path=image_path, 
+            provided_gstin=gstin
+        )
         return RunBill._normalize_bill_dict(
             bill_dict=bill_dict,
             source_file=image_path,
@@ -545,7 +543,7 @@ class RunBill:
     
     
     @_log_call
-    def process_bill(self, bill_id: str) -> Dict[str, Any]:
+    def process_bill(self, bill_id: str, gstin: str) -> Dict[str, Any]:
 
         def _op(session: Session) -> Dict[str, Any]:
             bill = session.query(BillModel).filter(
@@ -566,6 +564,7 @@ class RunBill:
                     bill_dict = self._run_ocr_and_extract(
                         bill.source_file,
                         direction=bill.direction,
+                        gstin=gstin
                     )
                     bill.raw_extracted_data = bill_dict
                     session.commit()
@@ -1068,6 +1067,7 @@ class FullRun:
         bank_path: str,
         run_id: Optional[str] = None,
         direction: str = "input",
+        gstin: Optional[str] = None 
     ) -> Dict[str, Any]:
         """Process uploaded bills, form their bank-facing ledger, then reconcile it.
 
@@ -1101,6 +1101,7 @@ class FullRun:
                 extracted = self.bull_pipeleine._run_ocr_and_extract(
                     image_path,
                     direction=direction,
+                    gstin=gstin
                 )
                 bill_id = self.bull_pipeleine.create_bill(
                     user_id=user_id,

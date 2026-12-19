@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date as date_, datetime
-from typing import List, Optional
+from typing import List, Optional, TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
@@ -19,6 +19,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, _uuid
+if TYPE_CHECKING:
+    from .user import User
 
 class BillModel(Base):
 

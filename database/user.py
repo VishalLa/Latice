@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import enum
 from datetime import datetime
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy import DateTime, String, Integer, Boolean
 from sqlalchemy import Enum as SAEnum
@@ -11,8 +11,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.shared.security import hash_password, verify_password
 
 from .base import Base, _uuid
-from .bank_rec_model import ReconciliationRunModel
-from .ledger_tax_models import BillModel, JournalEntryModel, TDSEntryModel, GSTR1RecordModel
+if TYPE_CHECKING:
+    from .business_profile_model import BusinessProfileModel
+    from .bank_rec_model import ReconciliationRunModel
+    from .ledger_tax_models import BillModel, JournalEntryModel, TDSEntryModel, GSTR1RecordModel
+
+
 
 class UserRole(str, enum.Enum):
     ADMIN = "admin"
@@ -24,6 +28,10 @@ class UserStatus(str, enum.Enum):
     ACTIVE = "active"
     INACTIVE = "inactive"
 
+
+class UserType(str, enum.Enum):
+    INDIVIDUAL = "individual"
+    MULTIPLE = "multiple"
 
 class User(Base):
     __tablename__ = "user"
@@ -54,9 +62,19 @@ class User(Base):
         server_default=UserRole.USER.value,
     )
 
+    user_type: Mapped[UserType] = mapped_column(
+        SAEnum(UserType, values_callable=lambda e: [m.value for m in e]),
+        nullable=False,
+        default=UserType.INDIVIDUAL,
+        server_default=UserType.INDIVIDUAL.value
+    )
+
+    gstin: Mapped[Optional[str]] = mapped_column(String(15))
+
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     reconciliation_runs: Mapped[List["ReconciliationRunModel"]] = relationship(back_populates="user")
+    business_profiles: Mapped[List["BusinessProfileModel"]] = relationship(back_populates="user")
     bills: Mapped[List["BillModel"]] = relationship(back_populates="user")
     journal_entries: Mapped[List["JournalEntryModel"]] = relationship(back_populates="user")
     tds_entries: Mapped[List["TDSEntryModel"]] = relationship(back_populates="user")

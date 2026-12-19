@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from database import (
     DatabaseManager, 
-    User, 
+    User,
     RevokedTokenModel,
 )
 from app.shared.security import verify_token
@@ -264,3 +264,29 @@ class UserService:
     #         run_id=run_id,
     #         include_records=include_records,
     #     )
+    
+    @_log_db_errors("list user gstin for business profile")
+    def list_business_gstins(self, user_id: str) -> Dict[str, Any]:
+        def _op(session: Session) -> Dict[str, Any]:
+            user = session.query(User).filter(
+                User.id == user_id
+            ).first()
+            
+            if user is None:
+                return {
+                    "ok": False,
+                    "error": "User not found"
+                }
+            
+            business_profile_gstin = {
+                business.legal_name : business.gstin for business in user.business_profiles
+            }
+                
+            return {
+                "user_type": user.user_type,
+                "default_gstin": user.gstin,
+                "business_gstin_list": business_profile_gstin
+            }
+            
+        return self.db_manager(_op)
+

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from typing import Any, List, Optional
 
-from .common import OCRBox
+from .ledger.common import OCRBox
 
 logger = logging.getLogger(__name__)
 
@@ -17,13 +17,29 @@ class Block:
     x, y : top-left pixel coordinates of the bounding box
     text : recognised text
     conf : recognition confidence in [0, 1]
+    w, h : width and height of the bounding box (extra fields; the line rebuilder
+           needs them to group boxes into lines and to measure column gaps)
     """
 
-    def __init__(self, x: int, y: int, text: str, conf: float) -> None:
+    def __init__(
+        self, x: int, y: int, text: str, conf: float, w: float = 0, h: float = 0
+    ) -> None:
         self.x    = x
         self.y    = y
         self.text = text
         self.conf = conf
+        self.w    = w
+        self.h    = h
+    
+    @property
+    def x1(self) -> float:
+        """Right edge of the box"""
+        return self.x + self.w
+    
+    @property
+    def yc(self) -> float:
+        """Vertical centre of the box."""
+        return self.y + self.h / 2.0
 
     def __repr__(self) -> str:
         return f"Block(y={self.y}, x={self.x}, text={self.text!r})"

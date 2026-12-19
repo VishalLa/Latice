@@ -5,14 +5,14 @@ from pathlib import Path
 from typing import List, Tuple
 
 from entry_point.ledger_handler.ledger_loader import load_ledger, parse_date
-from entry_point.ocr.classification import classify_document
-from entry_point.ocr.common import ExtractedPage, OCRBox
-from entry_point.ocr.parsers import (
+from Backend.entry_point.ocr.ledger.classification import classify_document
+from Backend.entry_point.ocr.ledger.common import ExtractedPage, OCRBox
+from Backend.entry_point.ocr.ledger.parsers import (
     LEDGER_HEADERS,
     UnifiedGeneralLedgerParser,
     write_csv,
 )
-from entry_point.ocr.pipeline import validate_parse_result
+from Backend.entry_point.ocr.ledger.pipeline import validate_parse_result
 from schema import LedgerFormat
 
 

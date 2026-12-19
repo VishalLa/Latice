@@ -402,7 +402,7 @@ def load_ledger(
     records: List[LedgerFormat] = []
 
     if ext == ".pdf":
-        from ..ocr.pipeline import extract_document, load_processed_document
+        from ..ocr.ledger.pipeline import extract_document, load_processed_document
 
         with tempfile.TemporaryDirectory(prefix="ledger-pdf-") as output_dir:
             document = extract_document(

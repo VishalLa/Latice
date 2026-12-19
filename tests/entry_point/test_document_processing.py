@@ -7,22 +7,22 @@ from typing import List, Tuple
 
 from entry_point.ledger_handler.bank_processor import detect_bank
 from entry_point.ledger_handler.bank_loader import load_bank_statement
-from entry_point.ocr.bank_parser import (
+from Backend.entry_point.ocr.ledger.bank_parser import (
     BANK_TEMPLATE_HEADERS,
     PARSER_REGISTRY,
     parser_for_layout,
 )
-from entry_point.ocr.classification import classify_document
-from entry_point.ocr.common import DocumentLayout, ExtractedPage, OCRBox, ParseResult
-from entry_point.ocr.parsers import write_csv
+from Backend.entry_point.ocr.ledger.classification import classify_document
+from Backend.entry_point.ocr.ledger.common import DocumentLayout, ExtractedPage, OCRBox, ParseResult
+from Backend.entry_point.ocr.ledger.parsers import write_csv
 from schema.template import TEMPLATE_REGISTRY
-from entry_point.ocr.pipeline import (
+from Backend.entry_point.ocr.ledger.pipeline import (
     extract_document,
     load_processed_document,
     run_reconciliation,
     validate_parse_result,
 )
-from entry_point.ocr.evaluation import evaluate_csv
+from Backend.entry_point.ocr.ledger.evaluation import evaluate_csv
 from schema import BankStatement, LedgerFormat
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from statistics import median
 from typing import List, Optional
 
-from ._ocr import PaddlePageOCR
+from .._ocr import PaddlePageOCR
 from .common import ExtractedPage, OCRBox
 
 def _scale_box(box: OCRBox, width: float, height: float) -> OCRBox:

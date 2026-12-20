@@ -7,22 +7,22 @@ from typing import List, Tuple
 
 from entry_point.ledger_handler.bank_processor import detect_bank
 from entry_point.ledger_handler.bank_loader import load_bank_statement
-from Backend.entry_point.ocr.ledger.bank_parser import (
+from entry_point.ocr.ledger.bank_parser import (
     BANK_TEMPLATE_HEADERS,
     PARSER_REGISTRY,
     parser_for_layout,
 )
-from Backend.entry_point.ocr.ledger.classification import classify_document
-from Backend.entry_point.ocr.ledger.common import DocumentLayout, ExtractedPage, OCRBox, ParseResult
-from Backend.entry_point.ocr.ledger.parsers import write_csv
+from entry_point.ocr.ledger.classification import classify_document
+from entry_point.ocr.ledger.common import DocumentLayout, ExtractedPage, OCRBox, ParseResult
+from entry_point.ocr.ledger.parsers import write_csv
 from schema.template import TEMPLATE_REGISTRY
-from Backend.entry_point.ocr.ledger.pipeline import (
+from entry_point.ocr.ledger.pipeline import (
     extract_document,
     load_processed_document,
     run_reconciliation,
     validate_parse_result,
 )
-from Backend.entry_point.ocr.ledger.evaluation import evaluate_csv
+from entry_point.ocr.ledger.evaluation import evaluate_csv
 from schema import BankStatement, LedgerFormat
 
 
@@ -68,7 +68,7 @@ def test_hdfc_pdf_rows_load_as_schema_records(
     source = tmp_path / "statement.pdf"
     source.write_bytes(b"synthetic pdf placeholder")
     monkeypatch.setattr(
-        "Backend.entry_point.ocr.ledger.pipeline.extract_pdf_pages",
+        "entry_point.ocr.ledger.pipeline.extract_pdf_pages",
         lambda *args, **kwargs: [page],
     )
     document = extract_document(source, tmp_path / "output")
@@ -247,7 +247,7 @@ def test_failed_running_balances_quarantine_and_refuse_loading(
     source = tmp_path / "bad-statement.pdf"
     source.write_bytes(b"synthetic pdf placeholder")
     monkeypatch.setattr(
-        "Backend.entry_point.ocr.ledger.pipeline.extract_pdf_pages",
+        "entry_point.ocr.ledger.pipeline.extract_pdf_pages",
         lambda *args, **kwargs: [page],
     )
 

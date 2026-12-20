@@ -5,8 +5,8 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List
 
-from Backend.entry_point.ocr.ledger.evaluation import evaluate_csv
-from Backend.entry_point.ocr.ledger.pipeline import run_pipeline
+from entry_point.ocr.ledger.evaluation import evaluate_csv
+from entry_point.ocr.ledger.pipeline import run_pipeline
 
 
 PDF_FIXTURES_DIR = Path(__file__).parent / "fixtures" / "pdf_documents"

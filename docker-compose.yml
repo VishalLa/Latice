@@ -12,6 +12,8 @@ x-worker: &worker
   depends_on:
     redis_server:
       condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
 
 services:
   postgres_db:

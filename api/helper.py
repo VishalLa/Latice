@@ -57,7 +57,8 @@ def _iso(name: str):
 def api_decrator(tier: str):
     def decorator(fn):
         fn = _log_call(fn)
-        fn = jwt_required()(fn)
+        if tier != "auth":
+            fn = jwt_required()(fn)
         fn = rate_limit(tier)(fn)
         return fn
     return decorator

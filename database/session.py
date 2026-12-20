@@ -278,6 +278,7 @@ class DatabaseManager:
             self._migrate_ledger_format_run_uniqueness()
             Base.metadata.create_all(engine)
             self._migrate_user_gstin()
+            self._migrate_user_type()
             self._migrate_bill_business_selection()
             self._migrate_gstr1_original_invoice_number()
             self._backfill_bill_dates()
@@ -301,6 +302,33 @@ class DatabaseManager:
                 text(
                     f"ALTER TABLE {quote('user')} "
                     f"ADD COLUMN {quote('gstin')} VARCHAR(15)"
+                )
+            )
+
+    def _migrate_user_type(self) -> None:
+        """Add the user's business-count setting to legacy user tables."""
+        table = Base.metadata.tables.get("user")
+        if table is None:
+            return
+
+        inspector = inspect(self.engine)
+        if not inspector.has_table("user"):
+            return
+        columns = {column["name"] for column in inspector.get_columns("user")}
+        if "user_type" in columns:
+            return
+
+        user_type = table.c.user_type.type
+        if self.engine.dialect.name == "postgresql":
+            user_type.create(self.engine, checkfirst=True)
+        type_sql = user_type.compile(dialect=self.engine.dialect)
+        quote = self.engine.dialect.identifier_preparer.quote
+        with self.engine.begin() as connection:
+            connection.execute(
+                text(
+                    f"ALTER TABLE {quote('user')} "
+                    f"ADD COLUMN {quote('user_type')} {type_sql} "
+                    f"NOT NULL DEFAULT '{user.UserType.INDIVIDUAL.value}'"
                 )
             )
 

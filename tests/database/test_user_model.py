@@ -56,15 +56,22 @@ def test_individual_gstin_and_multiple_business_profiles_are_persisted(tmp_path)
     db.dispose()
 
 
-def test_init_db_adds_gstin_to_existing_user_table(tmp_path) -> None:
+def test_init_db_adds_user_columns_to_existing_user_table(tmp_path) -> None:
     db = DatabaseManager(f"sqlite:///{tmp_path / 'legacy-user.db'}")
     with db.engine.begin() as connection:
         connection.execute(text('CREATE TABLE "user" (id VARCHAR(36) PRIMARY KEY)'))
+        connection.execute(text('INSERT INTO "user" (id) VALUES (\'legacy-user\')'))
 
     db.init_db()
 
     columns = {column["name"] for column in inspect(db.engine).get_columns("user")}
-    assert "gstin" in columns
+    assert {"gstin", "user_type"} <= columns
+    with db.engine.connect() as connection:
+        user_type = connection.execute(
+            text('SELECT user_type FROM "user" WHERE id = :id'),
+            {"id": "legacy-user"},
+        ).scalar_one()
+    assert user_type == UserType.INDIVIDUAL.value
     db.dispose()
 
 

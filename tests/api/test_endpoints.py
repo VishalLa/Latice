@@ -73,6 +73,28 @@ def test_auth_logout(client, headers, monkeypatch):
     assert client.post("/auth/logout", headers=headers).status_code == 200
 
 
+def test_auth_login_is_public(client, monkeypatch):
+    monkeypatch.setattr(
+        auth,
+        "get_user_service",
+        lambda: SimpleNamespace(
+            login=lambda **_: {
+                "ok": True,
+                "user": {"id": "test-user"},
+                "access_token": "test-token",
+            }
+        ),
+    )
+
+    response = client.post(
+        "/auth/login",
+        json={"email": "user@example.com", "password": "password"},
+    )
+
+    assert response.status_code == 200
+    assert response.json["access_token"] == "test-token"
+
+
 def test_auth_me(client, headers, monkeypatch):
     monkeypatch.setattr(auth, "get_user_service", lambda: SimpleNamespace(get_user=lambda **_: {"id": "test-user"}))
     response = client.get("/auth/me", headers=headers)

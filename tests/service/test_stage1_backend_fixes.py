@@ -20,10 +20,113 @@ def test_rpc_whitelist_includes_firm_profile_itc_and_payment_methods(monkeypatch
         "profile": {"list_profiles", "get_profile", "create_profile", "update_profile", "delete_profile"},
         "itc": {"ledger_summary", "list_periods", "get_period", "uncommit_period", "list_invoices", "reset_invoice", "list_events"},
         "payment": {"list_payments", "delete_payment", "suggest", "confirm", "record_manual", "auto_link"},
+        "generate_gstr": {"generate_gstr1", "generate_gstr3b"},
     }
 
     for target, methods in expected.items():
         assert methods <= _RPC_METHODS.get(target, set()), target
+
+
+def test_generate_gstr_rpc_passes_iso_period_dates_as_strings(monkeypatch):
+    from service.task import tasks
+
+    calls = {}
+
+    def generate_gstr1(**kwargs):
+        calls.update(kwargs)
+        return {"status": "success"}
+
+    monkeypatch.setattr(
+        tasks,
+        "_get_service_instance",
+        lambda target: SimpleNamespace(generate_gstr1=generate_gstr1),
+    )
+
+    result = tasks._run_api_call(
+        "generate_gstr.generate_gstr1",
+        {
+            "user_id": "u1",
+            "period_label": "Jun-2025",
+            "period_start": "2025-06-01",
+            "period_end": "2025-06-30",
+        },
+    )
+
+    assert result == {"status": "success"}
+    assert calls["period_start"] == "2025-06-01"
+    assert calls["period_end"] == "2025-06-30"
+
+
+def test_generate_gstr_rpc_service_factory_injects_database_manager(monkeypatch):
+    from service.task import tasks
+
+    manager = object()
+    instance = object()
+    monkeypatch.setattr(
+        tasks,
+        "Base",
+        lambda: SimpleNamespace(get_manager=manager),
+    )
+    monkeypatch.setattr(
+        tasks,
+        "GenerateGSTR",
+        lambda db_manager: instance if db_manager is manager else None,
+    )
+    tasks._get_service_instance.cache_clear()
+    try:
+        assert tasks._get_service_instance("generate_gstr") is instance
+    finally:
+        tasks._get_service_instance.cache_clear()
+
+
+def test_gstr1_task_generates_report_after_building_return(monkeypatch):
+    monkeypatch.setenv("STORAGE_DIR", "/tmp/latice-stage1-reports")
+    from app.shared.settings import get_settings
+
+    get_settings.cache_clear()
+    from service.task import bill_tasks, report_tasks
+
+    generated = {
+        "status": "success",
+        "period_label": "Jun-2025",
+        "totals": {"total_taxable": 100.0},
+    }
+    generation_calls = []
+    export_calls = []
+
+    monkeypatch.setattr(
+        bill_tasks,
+        "get_shared_generate_gstr",
+        lambda: SimpleNamespace(
+            generate_gstr1=lambda **kwargs: generation_calls.append(kwargs)
+            or generated.copy()
+        ),
+    )
+    monkeypatch.setattr(
+        report_tasks,
+        "get_generate_report_service",
+        lambda: SimpleNamespace(
+            export_gstr1_report=lambda **kwargs: export_calls.append(kwargs)
+            or ("/safe/reports/gstr1_Jun-2025.xlsx", True)
+        ),
+    )
+
+    result = bill_tasks.generate_gstr1.run(
+        user_id="u1",
+        period_label="Jun-2025",
+        period_start="2025-06-01",
+        period_end="2025-06-30",
+    )
+
+    assert generation_calls == [{
+        "user_id": "u1",
+        "period_label": "Jun-2025",
+        "period_start": "2025-06-01",
+        "period_end": "2025-06-30",
+    }]
+    assert export_calls == [{"period_label": "Jun-2025", "owner_id": "u1"}]
+    assert result["status"] == "success"
+    assert result["file_path"] == "/safe/reports/gstr1_Jun-2025.xlsx"
 
 
 def test_gstr3b_task_exports_workbook_and_returns_generic_download_key(monkeypatch):
@@ -44,7 +147,7 @@ def test_gstr3b_task_exports_workbook_and_returns_generic_download_key(monkeypat
 
     monkeypatch.setattr(
         bill_tasks,
-        "get_shared_run_bill",
+        "get_shared_generate_gstr",
         lambda: SimpleNamespace(generate_gstr3b=lambda **_: generated.copy()),
     )
     monkeypatch.setattr(

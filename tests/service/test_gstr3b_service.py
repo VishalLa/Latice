@@ -20,7 +20,8 @@ def env(tmp_path, monkeypatch):
         from database.user import User
         from service.ledger_service.store_ledger_data import PushLedgerData
         from service.firm_service.profile_service import ProfileService
-        from service.run_pipelines import RunBill
+        from service.gstr_service.generate_gstr import GenerateGSTR
+        from service.pipeline.bill_pipeline import RunBill
     except ImportError as exc:
         pytest.skip(f"service layer not importable here: {exc}")
 
@@ -32,11 +33,12 @@ def env(tmp_path, monkeypatch):
     rb = RunBill.__new__(RunBill)
     rb.db_manager = db
     rb.ledger_service = PushLedgerData(db_manager=db)
+    gstr = GenerateGSTR(db_manager=db, ledger_service=rb.ledger_service)
 
     class Env:
         pass
     e = Env()
-    e.db, e.rb, e.profiles, e.tmp = db, rb, ProfileService(db), tmp_path
+    e.db, e.rb, e.gstr, e.profiles, e.tmp = db, rb, gstr, ProfileService(db), tmp_path
 
     def add(direction, number, taxable, when, *, user="u1", rate=18.0, inter=True, vendor_gstin=SUP1, desc="supplies",
             buyer_gstin=None, pos=None, **extra):
@@ -77,11 +79,228 @@ def seed(e):
     e.add("input", "OLD", 99_000, date(2025, 3, 15))       
 
 def run(e, gstr2b, **kw):
-    return e.rb.generate_gstr3b("u1", "Jun-2025", "2025-06-01", "2025-06-30", gstr2b=gstr2b, **kw)
+    return e.gstr.generate_gstr3b("u1", "Jun-2025", "2025-06-01", "2025-06-30", gstr2b=gstr2b, **kw)
 
 GOOD_2B = two_b([inv("P1", 100_000), inv("P2", 20_000), inv("P0", 10_000, dt="20-05-2025"), inv("X9", 10_000, dt="09-06-2025")])
 
 class TestGenerate:
+    def test_gstr1_resolves_direction_from_business_gstin_before_filtering(self, env):
+        from database import BillModel
+
+        raw = {
+            "document": {
+                "document_type": "Invoice",
+                "invoice_number": "SALE-1",
+                "invoice_date": "2025-06-05",
+                "place_of_supply": "Karnataka",
+            },
+            "seller": {"name": "Acme", "gstin": OWN},
+            "buyer": {"name": "Customer"},
+            "totals": {
+                "taxable_amount": 100.0,
+                "igst_amount": 18.0,
+                "grand_total": 118.0,
+            },
+            "tax_rates": {"igst": 18.0},
+            "direction": "purchase",
+        }
+        env.db.run(lambda session: session.add(BillModel(
+            user_id="u1",
+            business_gstin=OWN,
+            direction="input",
+            status="processed",
+            bill_date=date(2025, 6, 5),
+            raw_extracted_data=raw,
+        )))
+
+        result = env.gstr.generate_gstr1(
+            "u1",
+            "Jun-2025",
+            "2025-06-01",
+            "2025-06-30",
+            supplier_gstin=OWN,
+        )
+
+        assert result["bills_considered"] == 1
+        assert result["totals"]["total_taxable"] == 100.0
+
+    def test_process_bill_persists_parser_invoice_date(self, env):
+        from database import BillModel
+
+        raw = {
+            "document": {
+                "document_type": "Invoice",
+                "invoice_number": "INV-DATE-1",
+                "invoice_date": "2025-06-05",
+            },
+            "seller": {"name": "Supplier", "gstin": SUP1},
+            "buyer": {"name": "Acme", "gstin": OWN},
+            "totals": {
+                "taxable_amount": 1_000.0,
+                "igst_amount": 180.0,
+                "grand_total": 1_180.0,
+            },
+            "tax_rates": {"igst": 18.0},
+            "direction": "purchase",
+            "warnings": ["Review parser output."],
+        }
+        bill_id = env.rb.create_bill(
+            user_id="u1",
+            direction="input",
+            raw_extracted_data=raw,
+            business_gstin=OWN,
+        )
+
+        result = env.rb.process_bill(bill_id)
+        stored_date = env.db.run(
+            lambda session: session.query(BillModel.bill_date)
+            .filter(BillModel.id == bill_id)
+            .scalar()
+        )
+
+        assert result["status"] == "success"
+        assert "Review parser output." in result["warnings"]
+        assert stored_date == date(2025, 6, 5)
+
+    def test_nested_bill_flows_through_storage_and_gstr1_period_selection(self, env):
+        from database import BillModel
+
+        raw = {
+            "document": {
+                "document_type": "Invoice",
+                "invoice_number": "SALE-DATE-1",
+                "invoice_date": "05/06/2025",
+            },
+            "seller": {"name": "Acme", "gstin": OWN},
+            "buyer": {"name": "Customer", "gstin": SUP1},
+            "items": [{
+                "description": "Widget",
+                "hsn_code": "8471",
+                "quantity": 1,
+                "unit": "NOS",
+                "taxable_amount": 100.0,
+                "igst_rate": 18.0,
+                "igst_amount": 18.0,
+                "total": 118.0,
+            }],
+            "totals": {
+                "taxable_amount": 100.0,
+                "igst_amount": 18.0,
+                "grand_total": 118.0,
+            },
+            "tax_rates": {"igst": 18.0},
+            "direction": "purchase",
+            "warnings": ["Verify customer registration."],
+        }
+        bill_id = env.rb.create_bill(
+            user_id="u1",
+            direction="input",
+            raw_extracted_data=raw,
+            business_gstin=OWN,
+        )
+
+        processed = env.rb.process_bill(bill_id)
+        stored = env.db.run(
+            lambda session: session.query(BillModel)
+            .filter(BillModel.id == bill_id)
+            .one()
+        )
+        report = env.gstr.generate_gstr1(
+            "u1",
+            "Jun-2025",
+            "2025-06-01",
+            "2025-06-30",
+            supplier_gstin=OWN,
+        )
+        listed = env.rb.list_bills("u1")["bills"][0]
+
+        assert processed["status"] == "success"
+        assert processed["direction"] == "output"
+        assert "Verify customer registration." in processed["warnings"]
+        assert stored.bill_date == date(2025, 6, 5)
+        assert report["bills_considered"] == 1
+        assert report["totals"]["total_taxable"] == 100.0
+        assert listed["invoice_date"] == "2025-06-05"
+        assert "Verify customer registration." in listed["warnings"]
+
+    def test_database_initialization_backfills_existing_bill_dates(self, env):
+        from database import BillModel
+
+        def add_legacy_bill(session):
+            bill = BillModel(
+                user_id="u1",
+                direction="input",
+                status="processed",
+                raw_extracted_data={
+                    "document": {"invoice_date": "05-06-2025"}
+                },
+            )
+            session.add(bill)
+            session.flush()
+            return bill.id
+
+        bill_id = env.db.run(add_legacy_bill)
+
+        env.db.init_db()
+        stored_date = env.db.run(
+            lambda session: session.query(BillModel.bill_date)
+            .filter(BillModel.id == bill_id)
+            .scalar()
+        )
+
+        assert stored_date == date(2025, 6, 5)
+
+    def test_gstr1_persistence_populates_structured_dates_and_note_reference(self, env):
+        from database import GSTR1RecordModel
+
+        ok = env.rb.ledger_service.replace_gstr1_period(
+            user_id="u1",
+            period_label="Jun-2025",
+            gstr1={
+                "b2b": [{
+                    "invoice_number": "INV-1",
+                    "invoice_date": "05-06-2025",
+                    "invoice_value": 118.0,
+                    "receiver_gstin": SUP1,
+                    "receiver_name": "Supplier",
+                    "place_of_supply": "Karnataka",
+                    "gst_rate": 18.0,
+                    "taxable_value": 100.0,
+                    "igst": 18.0,
+                    "cgst": 0.0,
+                    "sgst": 0.0,
+                    "cess": 0.0,
+                }],
+                "cdn_registered": [{
+                    "note_number": "CN-1",
+                    "note_date": "06-06-2025",
+                    "original_invoice_number": "INV-1",
+                    "note_value": 59.0,
+                    "receiver_gstin": SUP1,
+                    "receiver_name": "Supplier",
+                    "place_of_supply": "Karnataka",
+                    "gst_rate": 18.0,
+                    "taxable_value": 50.0,
+                    "igst": 9.0,
+                    "cgst": 0.0,
+                    "sgst": 0.0,
+                    "cess": 0.0,
+                }],
+            },
+        )
+        rows = env.db.run(
+            lambda session: session.query(GSTR1RecordModel)
+            .filter(GSTR1RecordModel.user_id == "u1")
+            .order_by(GSTR1RecordModel.table_type)
+            .all()
+        )
+        stored = {row.table_type: row for row in rows}
+
+        assert ok
+        assert stored["b2b"].invoice_date == date(2025, 6, 5)
+        assert stored["cdnr"].invoice_date == date(2025, 6, 6)
+        assert stored["cdnr"].original_invoice_number == "INV-1"
+
     def test_full_scenario(self, env):
         seed(env)
         res = run(env, GOOD_2B)
@@ -100,7 +319,7 @@ class TestGenerate:
         seed(env)
         res = run(env, GOOD_2B)
         a = res["gstr3b"]["table_3_1"]["a_taxable"]
-        g1 = env.rb.generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
+        g1 = env.gstr.generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
         assert a["taxable"] == g1["totals"]["total_taxable"]
         assert (a["igst"], a["cgst"], a["sgst"]) == (g1["totals"]["total_igst"], g1["totals"]["total_cgst"], g1["totals"]["total_sgst"])
 
@@ -171,8 +390,8 @@ class TestSafetyChecks:
         assert res["status"] == "failed" and message in res["error"]
 
     def test_invalid_period_is_rejected(self, env):
-        assert env.rb.generate_gstr3b("u1", "x", "2025-06-30", "2025-06-01")["status"] == "failed"
-        assert env.rb.generate_gstr3b("u1", "x", "June", "2025-06-30")["status"] == "failed"
+        assert env.gstr.generate_gstr3b("u1", "x", "2025-06-30", "2025-06-01")["status"] == "failed"
+        assert env.gstr.generate_gstr3b("u1", "x", "June", "2025-06-30")["status"] == "failed"
 
 class TestWorkbook:
     def test_workbook_has_the_three_sheets_and_the_numbers(self, env):

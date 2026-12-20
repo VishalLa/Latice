@@ -18,6 +18,7 @@ from ..utils.helper import (
     _is_output,
     _safe,
     _d,
+    _canonical_taxable_amount,
     _fmt_date,
     _parse_date,
     _r2,
@@ -279,7 +280,7 @@ class GSTR2BReconciler:
             for k in ("cgst_amount", "sgst_amount", "igst_amount", "cess_amount")
         )
         
-        taxable = _r2(abs(_safe(bill.get("taxable_amount") or bill.get("subtotal"))))
+        taxable = _r2(abs(_safe(_canonical_taxable_amount(bill))))
         value   = _r2(abs(_safe(bill.get("grand_total"))) or (taxable + cgst + sgst + igst + cess))
         
         number  = str(bill.get("invoice_number") or "").strip()

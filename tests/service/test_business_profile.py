@@ -213,14 +213,9 @@ class TestService:
 class TestGstr1Wiring:
 
     @staticmethod
-    def run_bill(db):
-        pytest.importorskip("langchain_ollama", reason="RunBill needs the OCR dependencies")
-        from service.ledger_service.store_ledger_data import PushLedgerData
-        from service.run_pipelines import RunBill
-        rb = RunBill.__new__(RunBill)                  
-        rb.db_manager = db
-        rb.ledger_service = PushLedgerData(db_manager=db)
-        return rb
+    def generate_gstr(db):
+        from service.gstr_service.generate_gstr import GenerateGSTR
+        return GenerateGSTR(db_manager=db)
 
     @staticmethod
     def add_sale(db, user_id="u1"):
@@ -236,7 +231,7 @@ class TestGstr1Wiring:
     def test_without_a_profile_the_gstin_is_inferred_and_the_user_is_told(self, stack):
         db, _ = stack
         self.add_sale(db)
-        res = self.run_bill(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
+        res = self.generate_gstr(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
         assert res["status"] == "success" and res["profile_used"] is False and res["supplier_gstin"] is None
         assert any("No business profile" in w for w in res["warnings"])
         assert res["reconciliation"]["balanced"]
@@ -245,7 +240,7 @@ class TestGstr1Wiring:
         db, svc = stack
         svc.create_profile(user_id="u1", data=make(aato_over_5cr=True))
         self.add_sale(db)
-        res = self.run_bill(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
+        res = self.generate_gstr(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
         assert res["profile_used"] is True and res["supplier_gstin"] == GSTIN
         assert not any("No business profile" in w for w in res["warnings"])
         assert any("fewer than 6 digits" in w for w in res["warnings"])        
@@ -254,7 +249,7 @@ class TestGstr1Wiring:
         db, svc = stack
         svc.create_profile(user_id="u1", data=make(aato_over_5cr=True))
         self.add_sale(db)
-        res = self.run_bill(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30",
+        res = self.generate_gstr(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30",
                                                supplier_gstin=GSTIN_KA, turnover_over_5cr=False)
         assert res["supplier_gstin"] == GSTIN_KA
         assert not any("fewer than 6 digits" in w for w in res["warnings"])
@@ -263,9 +258,9 @@ class TestGstr1Wiring:
         import threading
         db, _ = stack
         self.add_sale(db)
-        rb = self.run_bill(db)
+        generator = self.generate_gstr(db)
         out = {}
-        t = threading.Thread(target=lambda: out.update(rb.generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")), daemon=True)
+        t = threading.Thread(target=lambda: out.update(generator.generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")), daemon=True)
         t.start()
         t.join(timeout=30)
         assert not t.is_alive(), "generate_gstr1 hung: nested DatabaseManager.run() with one worker"
@@ -275,7 +270,7 @@ class TestGstr1Wiring:
         db, svc = stack
         svc.create_profile(user_id="u2", data=make())
         self.add_sale(db)
-        res = self.run_bill(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
+        res = self.generate_gstr(db).generate_gstr1("u1", "Jun-2025", "2025-06-01", "2025-06-30")
         assert res["profile_used"] is False
 
 @pytest.fixture()

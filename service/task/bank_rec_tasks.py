@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional, Dict, List, Any
 
 from ..celery_app import celery_app
-from ..run_pipelines import RunBankRec
+from ..pipeline.rec_pipeline import RunBankRec
 
 _run_bank_rec: Optional[RunBankRec] = None
 

@@ -7,7 +7,6 @@ from collections import defaultdict
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._ocr import Block, OCR
 
 STATE_CODES = {
     "01": "Jammu & Kashmir", 
@@ -105,6 +104,8 @@ def _empty_result() -> Dict[str, Any]:
             "amount_in_words": None,
             "notes"         : None, 
             "return_type"   : None,
+            "return_context": None,
+            "original_invoice_number": None,
         },
         "seller"   : _empty_party(),
         "supplier" : _empty_party(),
@@ -396,12 +397,33 @@ _INV_NO_RX = re.compile(
 def _extract_invoice_number(lines: List[str]) -> Optional[str]:
     for i, line in enumerate(lines):
         for m in _INV_NO_RX.finditer(line):
+            context = line[max(0, m.start() - 32):m.start()]
+            if re.search(r"(?i)(?:original|against|reference|ref\.?)\s*$", context):
+                continue
             v = (m.group("v") or "").strip(".,:;-/")
             if not v and i + 1 < len(lines):  # value on the next line
                 nxt = re.match(r"\s*\|?\s*([A-Za-z0-9][A-Za-z0-9\-/_.]*)", lines[i + 1])
                 v = nxt.group(1).strip(".,:;-/") if nxt else ""
             if v and re.search(r"\d", v):
                 return v
+    return None
+
+
+_ORIGINAL_INVOICE_RX = re.compile(
+    r"\b(?:original\s+invoice|against\s+(?:the\s+)?invoice|"
+    r"reference\s+invoice|invoice\s+reference|ref\.?\s*invoice)"
+    r"\s*(?:number|num|no\.?|#)?[\s.:\-#|]*(?P<v>[A-Za-z0-9][A-Za-z0-9\-/_.]*)",
+    re.I,
+)
+
+
+def _extract_original_invoice_number(lines: List[str]) -> Optional[str]:
+    for line in lines:
+        match = _ORIGINAL_INVOICE_RX.search(line)
+        if match:
+            value = match.group("v").strip(".,:;-/")
+            if value and re.search(r"\d", value):
+                return value
     return None
 
 
@@ -1375,29 +1397,41 @@ def _finalise_and_validate(
     if combined is not None and round(combined, 2) not in VALID_GST_SLABS:
         w.append(f"Combined GST rate {combined:g}% is not a standard slab (possible OCR error).")
 
-    # grand total reconciliation 
+    # taxable_amount is the net tax base after discounts; subtotal is the
+    # pre-discount base when a separate discount is stated.
     other, rnd, disc = (t["other_charges"] or 0), (t["round_off"] or 0), (t["discount"] or 0)
     tax_sum = t["total_tax"] if t["total_tax"] is not None else comp_tax
-    bases = [
-        b for b in (
-            t["taxable_amount"], t["subtotal"], (t["subtotal"] - disc) if (t["subtotal"] is not None and disc) else None
-        ) if b is not None
-    ]
     inclusive = bool(re.search(r"(?i)inclusive|incl\.?\s*(?:of\s*)?(?:all\s*)?tax", text))
-    if t["grand_total"] is not None and bases:
-        ok = any(_close(b + tax_sum + other + rnd, t["grand_total"]) for b in bases)
-        if not ok and inclusive and t["subtotal"] is not None:
-            ok = _close(t["subtotal"] + other + rnd, t["grand_total"])
-        if not ok:
-            exp = bases[0] + tax_sum + other + rnd
-            w.append(f"Grand total mismatch: stated {_fmt(t['grand_total'])} but "
-                     f"taxable/subtotal + tax + other charges + round-off = {_fmt(exp)}.")
-    elif t["grand_total"] is None:
-        if bases:
-            t["grand_total"] = _money(bases[0] + tax_sum + other + rnd)
+    if t["taxable_amount"] is None:
+        taxable = item_taxable
+        if taxable is None and t["subtotal"] is not None:
+            taxable = t["subtotal"] - disc
+            if (
+                inclusive
+                and t["grand_total"] is not None
+                and _close(t["grand_total"], taxable + other + rnd)
+            ):
+                taxable -= tax_sum
+        elif taxable is None and t["grand_total"] is not None:
+            taxable = t["grand_total"] - tax_sum - other - rnd
+
+        if taxable is not None:
+            if taxable < 0:
+                w.append("Discount and tax amounts exceed the available taxable base.")
+            t["taxable_amount"] = _money(taxable)
+
+    if t["taxable_amount"] is not None:
+        expected = t["taxable_amount"] + tax_sum + other + rnd
+        if t["grand_total"] is None:
+            t["grand_total"] = _money(expected)
             w.append("Grand total not found in text; computed from the other totals.")
-        else:
-            w.append("Missing field: grand_total.")
+        elif not _close(expected, t["grand_total"]):
+            w.append(
+                f"Grand total mismatch: stated {_fmt(t['grand_total'])} but "
+                f"net taxable amount + tax + other charges + round-off = {_fmt(expected)}."
+            )
+    elif t["grand_total"] is None:
+        w.append("Missing field: grand_total.")
 
     # amount in words vs grand total
     if doc["amount_in_words"] and t["grand_total"] is not None:
@@ -1468,6 +1502,7 @@ def parse_bill_text(
     # document-level fields
     doc["document_type"] = _detect_document_type(lines)
     doc["invoice_number"] = _extract_invoice_number(lines)
+    doc["original_invoice_number"] = _extract_original_invoice_number(lines)
 
     iso, snip = _extract_labelled_date(
         lines, r"invoice\s*date|inv\.?\s*date|bill\s*date|date\s*of\s*(?:invoice|issue)|dated|\bdate\b", generic=True)
@@ -1488,8 +1523,10 @@ def parse_bill_text(
     doc["notes"] = notes
     if re.search(r"(?i)\bsales?\s*return", text):
         doc["return_type"] = "sales_return"
+        doc["return_context"] = "sales_return"
     elif re.search(r"(?i)\bpurchase\s*return", text):
         doc["return_type"] = "purchase_return"
+        doc["return_context"] = "purchase_return"
     elif doc["document_type"] == "Credit Note":
         doc["return_type"] = "sales_return"
     elif doc["document_type"] == "Debit Note":

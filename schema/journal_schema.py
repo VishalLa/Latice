@@ -202,8 +202,8 @@ class JournalEntry(SchemaBase):
         if not self.lines:
             return self
 
-        debits  = round(sum(l.amount for l in self.lines if l.dr_cr == DrCr.DEBIT))
-        credits = round(sum(l.amount for l in self.lines if l.dr_cr == DrCr.CREDIT))
+        debits  = round(sum(l.amount for l in self.lines if l.dr_cr == DrCr.DEBIT), 2)
+        credits = round(sum(l.amount for l in self.lines if l.dr_cr == DrCr.CREDIT), 2)
 
         if abs(debits - credits) > TOLARANCE:
             raise ValueError(

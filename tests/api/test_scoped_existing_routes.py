@@ -149,6 +149,7 @@ class TestRealRoutesAreScoped:
         assert env.call("post", "/api/pipeline/gstr1", "rev", json_body=GSTR1, client=env.cid).status_code == 403
         res = env.call("post", "/api/pipeline/gstr1", "prep", json_body=GSTR1, client=env.cid)
         assert res.status_code == 202 and last(env, "tasks.generate_gstr1")[1][0] == env.cid
+        assert res.get_json()["download_url"] == f"/api/reports/tasks/{res.get_json()['task_id']}/download"
 
     def test_gstr1_generation_for_oneself_is_unchanged(self, env):
         assert env.call("post", "/api/pipeline/gstr1", "viewer", json_body=GSTR1).status_code == 202
@@ -178,7 +179,7 @@ class TestRealRoutesAreScoped:
     def test_bill_upload_process_and_status_flow_succeeds(self, env, monkeypatch):
         from api.v1 import pipeline_api
         from database import BillModel, BusinessProfileModel
-        from service.run_pipelines import RunBill
+        from service.pipeline.bill_pipeline import RunBill
 
         run_bill = RunBill.__new__(RunBill)
         run_bill.db_manager = env.db

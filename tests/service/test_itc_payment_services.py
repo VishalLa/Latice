@@ -24,7 +24,8 @@ def env(tmp_path, monkeypatch):
         from service.ledger_service.store_ledger_data import PushLedgerData
         from service.payment_service import PaymentService
         from service.firm_service.profile_service import ProfileService
-        from service.run_pipelines import RunBill
+        from service.gstr_service.generate_gstr import GenerateGSTR
+        from service.pipeline.bill_pipeline import RunBill
     except ImportError as exc:
         pytest.skip(f"service layer not importable here: {exc}")
 
@@ -39,6 +40,7 @@ def env(tmp_path, monkeypatch):
     e.db, e.itc, e.pay, e.profiles = db, ItcLedgerService(db), PaymentService(db), ProfileService(db)
     e.rb = RunBill.__new__(RunBill)
     e.rb.db_manager, e.rb.ledger_service = db, PushLedgerData(db_manager=db)
+    e.gstr = GenerateGSTR(db_manager=db, ledger_service=e.rb.ledger_service)
     e.profiles.create_profile(user_id="u1", data={"legal_name": "Acme", "gstin": OWN})
 
     def bill(direction, number, taxable, when, *, user="u1", rate=18.0, inter=True, vendor="Supplier", gstin=SUP1,
@@ -243,7 +245,7 @@ def june_world(e):
 class TestMultiMonth:
     def test_commit_records_claims_and_disallowances(self, env):
         june_2b = june_world(env)
-        res = env.rb.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
         assert res["status"] == "success" and res["ledger"]["committed"] and res["ledger"]["event_count"] == 2
         assert res["summary"]["itc_claimed_net"] == 18_000 and res["summary"]["itc_at_risk_not_in_2b"] == 9_000
         states = {i["number"]: i["state"] for i in env.itc.list_invoices(user_id="u1")["invoices"]}
@@ -251,20 +253,20 @@ class TestMultiMonth:
         assert env.itc.get_period(user_id="u1", period_label="Jun-2025")["period"]["summary"]["summary"]["itc_claimed_net"] == 18_000
 
     def test_a_dry_run_changes_nothing(self, env):
-        env.rb.generate_gstr3b("u1", gstr2b=june_world(env), **JUN)
+        env.gstr.generate_gstr3b("u1", gstr2b=june_world(env), **JUN)
         assert env.itc.list_events(user_id="u1")["events"] == []
 
     def test_commit_needs_a_2b(self, env):
         june_world(env)
-        res = env.rb.generate_gstr3b("u1", gstr2b=None, commit=True, **JUN)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=None, commit=True, **JUN)
         assert res["status"] == "failed" and "GSTR-2B is required" in res["error"]
 
     def test_july_stops_the_noise_and_catches_a_duplicate_claim(self, env):
-        env.rb.generate_gstr3b("u1", gstr2b=june_world(env), commit=True, **JUN)
+        env.gstr.generate_gstr3b("u1", gstr2b=june_world(env), commit=True, **JUN)
         sales(env, date(2025, 7, 10), 10_000)
         env.bill("input", "P4", 10_000, date(2025, 7, 4))
         july_2b = two_b([inv("P3", 50_000, "06-06-2025"), inv("P4", 10_000, "04-07-2025"), inv("P1", 100_000, "05-06-2025")])
-        res = env.rb.generate_gstr3b("u1", gstr2b=july_2b, **JUL)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=july_2b, **JUL)
 
         assert statuses(res) == {"P3": "matched", "P4": "matched", "P1": "already_claimed"}
         assert res["ledger"]["hidden"] == {"already_claimed": 0, "disallowed": 1}  
@@ -276,37 +278,37 @@ class TestMultiMonth:
         assert res["gstr3b"]["review"]["already_claimed"][0]["number"] == "P1"
 
     def test_an_unclaimed_invoice_stays_at_risk_but_claimed_ones_disappear(self, env):
-        env.rb.generate_gstr3b("u1", gstr2b=june_world(env), commit=True, **JUN)
+        env.gstr.generate_gstr3b("u1", gstr2b=june_world(env), commit=True, **JUN)
         sales(env, date(2025, 7, 10), 10_000)
-        res = env.rb.generate_gstr3b("u1", gstr2b=two_b([]), **JUL)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=two_b([]), **JUL)
         assert statuses(res) == {"P3": "not_in_2b"}                              
         assert res["summary"]["itc_at_risk_not_in_2b"] == 9_000
         assert res["ledger"]["hidden"] == {"already_claimed": 1, "disallowed": 1}
         # the old behaviour, for comparison: everything in the window looks "not in 2B"
-        noisy = env.rb.generate_gstr3b("u1", gstr2b=two_b([]), options={"use_ledger": False}, **JUL)
+        noisy = env.gstr.generate_gstr3b("u1", gstr2b=two_b([]), options={"use_ledger": False}, **JUL)
         assert set(statuses(noisy)) == {"P1", "P2", "P3"} and noisy["summary"]["itc_at_risk_not_in_2b"] == 18_000 + 3_600 + 9_000
 
     def test_recommitting_a_period_is_idempotent_and_july_is_unaffected(self, env):
         june_2b = june_world(env)
-        a = env.rb.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
-        b = env.rb.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
+        a = env.gstr.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
+        b = env.gstr.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
         assert a["ledger"]["snapshot_hash"] == b["ledger"]["snapshot_hash"] and b["ledger"]["event_count"] == a["ledger"]["event_count"]
         assert a["summary"] == b["summary"]                      
         assert len(env.itc.list_events(user_id="u1")["events"]) == 2
 
     def test_uncommitting_restores_the_period(self, env):
         june_2b = june_world(env)
-        env.rb.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
+        env.gstr.generate_gstr3b("u1", gstr2b=june_2b, commit=True, **JUN)
         env.itc.uncommit_period(user_id="u1", period_label="Jun-2025")
         sales(env, date(2025, 7, 10), 10_000)
-        res = env.rb.generate_gstr3b("u1", gstr2b=two_b([]), **JUL)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=two_b([]), **JUL)
         assert set(statuses(res)) == {"P1", "P2", "P3"}
 
     def test_the_first_run_warns_when_the_ledger_is_empty(self, env):
-        res = env.rb.generate_gstr3b("u1", gstr2b=june_world(env), **JUN)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=june_world(env), **JUN)
         assert any("ITC ledger is empty" in w for w in res["gstr3b"]["warnings"])
-        env.rb.generate_gstr3b("u1", gstr2b=two_b([inv("P1", 100_000, "05-06-2025"), inv("P2", 20_000, "05-06-2025")]), commit=True, **JUN)
-        again = env.rb.generate_gstr3b("u1", gstr2b=two_b([]), **JUL)
+        env.gstr.generate_gstr3b("u1", gstr2b=two_b([inv("P1", 100_000, "05-06-2025"), inv("P2", 20_000, "05-06-2025")]), commit=True, **JUN)
+        again = env.gstr.generate_gstr3b("u1", gstr2b=two_b([]), **JUL)
         assert not any("ITC ledger is empty" in w for w in again["gstr3b"]["warnings"])
 
     def test_linked_payments_reach_the_reconciliation(self, env):
@@ -314,7 +316,7 @@ class TestMultiMonth:
         from database import BillModel
         b1 = env.db.run(lambda s: s.query(BillModel).filter_by(invoice_number="P1").one().id)
         env.pay.record_manual(user_id="u1", bill_id=b1, amount=118_000, paid_date="2025-06-12")
-        res = env.rb.generate_gstr3b("u1", gstr2b=june_2b, **JUN)
+        res = env.gstr.generate_gstr3b("u1", gstr2b=june_2b, **JUN)
         row = next(r for r in res["reconciliation"]["rows"] if r["number"] == "P1")
         assert row["payment"]["state"] == "paid"
 
@@ -323,12 +325,12 @@ class TestRule37AcrossMonths:
 
     def setup_aged(self, env, **extra):
         bill_id = env.bill("input", "AGED", 10_000, date(2024, 12, 2), **extra)
-        env.rb.generate_gstr3b("u1", period_label="Jan-2025", period_start="2025-01-01", period_end="2025-01-31",
+        env.gstr.generate_gstr3b("u1", period_label="Jan-2025", period_start="2025-01-01", period_end="2025-01-31",
                                gstr2b=two_b([inv("AGED", 10_000, "02-12-2024")]), commit=True)
         return bill_id
 
     def june(self, env, **kw):
-        return env.rb.generate_gstr3b("u1", gstr2b=two_b([]), **{**JUN, **kw})
+        return env.gstr.generate_gstr3b("u1", gstr2b=two_b([]), **{**JUN, **kw})
 
     def test_the_invoice_is_claimed_in_january(self, env):
         self.setup_aged(env)
@@ -375,16 +377,16 @@ class TestRule37AcrossMonths:
 
         env.pay.record_manual(user_id="u1", bill_id=bill_id, amount=11_800, paid_date="2025-08-20")
         sep_args = dict(period_label="Sep-2025", period_start="2025-09-01", period_end="2025-09-30", gstr2b=two_b([]))
-        sep = env.rb.generate_gstr3b("u1", **sep_args)
+        sep = env.gstr.generate_gstr3b("u1", **sep_args)
         cands = sep["gstr3b"]["review"]["reclaim_candidates"]
         assert [c["number"] for c in cands] == ["AGED"] and cands[0]["amounts"]["igst"] == 1_800
         assert sep["gstr3b"]["table_4"]["C_net_itc"]["igst"] == 0                     
 
-        sep_auto = env.rb.generate_gstr3b("u1", options={"auto_reclaim": True}, commit=True, **sep_args)
+        sep_auto = env.gstr.generate_gstr3b("u1", options={"auto_reclaim": True}, commit=True, **sep_args)
         t4 = sep_auto["gstr3b"]["table_4"]
         assert t4["C_net_itc"]["igst"] == 1_800 and t4["D"]["1_reclaimed"]["igst"] == 1_800
         assert {i["number"]: i["state"] for i in env.itc.list_invoices(user_id="u1")["invoices"]}["AGED"] == "claimed"
 
-        oct_ = env.rb.generate_gstr3b("u1", period_label="Oct-2025", period_start="2025-10-01", period_end="2025-10-31", gstr2b=two_b([]))
+        oct_ = env.gstr.generate_gstr3b("u1", period_label="Oct-2025", period_start="2025-10-01", period_end="2025-10-31", gstr2b=two_b([]))
         assert oct_["gstr3b"]["review"]["reclaim_candidates"] == []
         assert oct_["gstr3b"]["table_4"]["B"]["2_others"]["igst"] == 0

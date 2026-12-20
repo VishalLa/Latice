@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import json
+import logging
 import queue
 import threading
 import uuid
 from concurrent.futures import Future
 from contextlib import contextmanager
+from datetime import date, datetime
 from typing import Any, Callable, Iterator, List, Optional, TypeVar
 
+from dateutil import parser as dateparser
 from sqlalchemy import (
     MetaData,
     Table,
@@ -26,6 +30,8 @@ from . import auth_model
 from . import bank_rec_model
 from . import ledger_tax_models
 from . import period_model
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -273,6 +279,8 @@ class DatabaseManager:
             Base.metadata.create_all(engine)
             self._migrate_user_gstin()
             self._migrate_bill_business_selection()
+            self._migrate_gstr1_original_invoice_number()
+            self._backfill_bill_dates()
             self._migrate_run_scoped_reconciliation_auxiliary_rows()
 
         self.execute_raw(_init)
@@ -320,6 +328,90 @@ class DatabaseManager:
                         f"ALTER TABLE {quote('bill')} "
                         f"ADD COLUMN {quote('business_gstin')} VARCHAR(15)"
                     )
+                )
+
+    def _migrate_gstr1_original_invoice_number(self) -> None:
+        """Add the structured note reference to existing GSTR-1 tables."""
+        inspector = inspect(self.engine)
+        if not inspector.has_table("gstr1_record"):
+            return
+
+        columns = {
+            column["name"] for column in inspector.get_columns("gstr1_record")
+        }
+        if "original_invoice_number" in columns:
+            return
+
+        quote = self.engine.dialect.identifier_preparer.quote
+        with self.engine.begin() as connection:
+            connection.execute(
+                text(
+                    f"ALTER TABLE {quote('gstr1_record')} "
+                    f"ADD COLUMN {quote('original_invoice_number')} VARCHAR(128)"
+                )
+            )
+
+    def _backfill_bill_dates(self) -> None:
+        """Fill null bill dates from invoice dates already present in OCR payloads."""
+        table = Base.metadata.tables.get("bill")
+        if table is None:
+            return
+
+        inspector = inspect(self.engine)
+        if not inspector.has_table("bill"):
+            return
+        columns = {column["name"] for column in inspector.get_columns("bill")}
+        if not {"id", "bill_date", "raw_extracted_data"}.issubset(columns):
+            return
+
+        with self.engine.begin() as connection:
+            rows = connection.execute(
+                select(table.c.id, table.c.raw_extracted_data).where(
+                    table.c.bill_date.is_(None)
+                )
+            ).mappings().all()
+            for row in rows:
+                raw = row["raw_extracted_data"]
+                if isinstance(raw, str):
+                    try:
+                        raw = json.loads(raw)
+                    except json.JSONDecodeError:
+                        logger.warning(
+                            "Skipping bill-date backfill for bill %s: invalid raw JSON.",
+                            row["id"],
+                        )
+                        continue
+                if not isinstance(raw, dict):
+                    continue
+
+                document = raw.get("document")
+                document = document if isinstance(document, dict) else {}
+                invoice_date = raw.get("invoice_date") or document.get("invoice_date")
+                if isinstance(invoice_date, datetime):
+                    parsed_date = invoice_date.date()
+                elif isinstance(invoice_date, date):
+                    parsed_date = invoice_date
+                elif invoice_date:
+                    try:
+                        parsed_date = dateparser.parse(
+                            str(invoice_date), dayfirst=True
+                        ).date()
+                    except (OverflowError, TypeError, ValueError):
+                        logger.warning(
+                            "Skipping bill-date backfill for bill %s: invalid invoice date.",
+                            row["id"],
+                        )
+                        continue
+                else:
+                    continue
+
+                connection.execute(
+                    table.update()
+                    .where(
+                        table.c.id == row["id"],
+                        table.c.bill_date.is_(None),
+                    )
+                    .values(bill_date=parsed_date)
                 )
 
     def _migrate_run_scoped_reconciliation_auxiliary_rows(self) -> None:

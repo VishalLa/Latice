@@ -19,6 +19,18 @@ def _safe(val, default=0.0) -> float:
         return default
 
 
+def _canonical_taxable_amount(bill: dict) -> Optional[float]:
+    """Return the post-discount taxable base, or None when no base is available."""
+    taxable = bill.get("taxable_amount")
+    if taxable is not None and taxable != "":
+        return _safe(taxable)
+
+    subtotal = bill.get("subtotal")
+    if subtotal is None or subtotal == "":
+        return None
+    return round(_safe(subtotal) - _safe(bill.get("discount")), 2)
+
+
 def _effective_rate(cgst_rate, sgst_rate, igst_rate) -> float:
     """Return the total GST rate as a percentage (e.g. 18.0)."""
     c = _safe(cgst_rate)
@@ -67,8 +79,13 @@ def _parse_date(raw: object) -> Optional[date]:
         return None
     if isinstance(raw, date):
         return raw
+    raw_text = str(raw).strip()
     try:
-        return dateparser.parse(str(raw), dayfirst=True).date()
+        return date.fromisoformat(raw_text)
+    except ValueError:
+        pass
+    try:
+        return dateparser.parse(raw_text, dayfirst=True).date()
     except (ValueError, OverflowError, TypeError):
         return None
 

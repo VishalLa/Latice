@@ -255,6 +255,55 @@ class TestWarnings:
         assert g["supplier_state"] == "24"
 
 class TestHSN:
+    def test_multi_rate_hsn_uses_item_level_tax_rates_and_amounts(self):
+        items = [
+            {
+                "description": "First item",
+                "hsn_sac": "8471",
+                "quantity": 1,
+                "unit": "NOS",
+                "taxable_amount": 100,
+                "amount": 100,
+                "cgst_rate": 2.5,
+                "sgst_rate": 2.5,
+                "cgst_amount": 2.5,
+                "sgst_amount": 2.5,
+                "total": 105,
+            },
+            {
+                "description": "Second item",
+                "hsn_sac": "8517",
+                "quantity": 1,
+                "unit": "NOS",
+                "taxable_amount": 100,
+                "amount": 100,
+                "cgst_rate": 9,
+                "sgst_rate": 9,
+                "cgst_amount": 9,
+                "sgst_amount": 9,
+                "total": 118,
+            },
+        ]
+        invoice = bill(
+            "MULTI-1",
+            200,
+            rate=11.5,
+            buyer_gstin=KARNATAKA_BUYER,
+            items=items,
+        )
+
+        rows = {
+            row["hsn_sac"]: row
+            for row in build([invoice])["hsn_summary"]
+        }
+
+        assert rows["8471"]["gst_rate"] == 5.0
+        assert rows["8471"]["cgst"] == 2.5
+        assert rows["8471"]["sgst"] == 2.5
+        assert rows["8517"]["gst_rate"] == 18.0
+        assert rows["8517"]["cgst"] == 9.0
+        assert rows["8517"]["sgst"] == 9.0
+
     def test_hsn_totals_tie_back_to_the_invoices(self):
         items = [{"description": "A", "hsn_sac": "8471", "quantity": 2, "unit": "pcs", "amount": 30_000},
                  {"description": "B", "hsn_sac": "9983", "quantity": 1, "unit": "", "amount": 70_000}]

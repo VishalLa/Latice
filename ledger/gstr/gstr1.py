@@ -17,6 +17,7 @@ from ..utils.helper import (
     _d,
     _r2,
     _safe,
+    _canonical_taxable_amount,
     _effective_rate, 
     _is_output,
     _fmt_date,
@@ -160,10 +161,11 @@ class GSTR1Builder:
         igst    = _r2(abs(_safe(bill.get("igst_amount"))))
         cess    = _r2(abs(_safe(bill.get("cess_amount"))))
         grand   = _r2(abs(_safe(bill.get("grand_total"))))
-        taxable = _r2(abs(_safe(bill.get("taxable_amount") or bill.get("subtotal"))))
+        taxable_value = _canonical_taxable_amount(bill)
+        taxable = _r2(abs(_safe(taxable_value)))
         
         tax = cgst + sgst + igst
-        if taxable <= 0 and grand > 0:
+        if taxable_value is None and grand > 0:
             taxable = _r2(max(grand - tax - cess, 0.0))
         if grand <= 0:
             grand = _r2(taxable + tax + cess)
@@ -369,55 +371,180 @@ class GSTR1Builder:
         split: Dict[tuple, dict] = defaultdict(zero)
         merged: Dict[tuple, dict] = defaultdict(zero)
         problems: set[str] = set()
+
+        def _optional_decimal(value) -> Optional[Decimal]:
+            if value is None or value == "":
+                return None
+            return _d(_safe(value))
+
+        def _allocate(
+            total: Decimal,
+            fixed: List[Optional[Decimal]],
+            weights: List[Decimal],
+            ref: str,
+            label: str,
+        ) -> List[Decimal]:
+            result = [value for value in fixed]
+            remaining = [index for index, value in enumerate(result) if value is None]
+            fixed_total = sum(
+                (value for value in result if value is not None), Decimal("0")
+            )
+            if not remaining:
+                if abs(fixed_total - total) > _CENT:
+                    warnings.append(
+                        f"{ref}: item-level {label} totals differ from the invoice total."
+                    )
+                return [value or Decimal("0") for value in result]
+
+            residual = total - fixed_total
+            if residual < 0:
+                warnings.append(
+                    f"{ref}: item-level {label} exceed the invoice total; "
+                    "unreported item amounts were left at zero."
+                )
+                residual = Decimal("0")
+
+            weight_total = sum((weights[index] for index in remaining), Decimal("0"))
+            left = residual
+            for position, index in enumerate(remaining):
+                if position == len(remaining) - 1:
+                    allocated = left
+                elif weight_total > 0:
+                    allocated = (residual * weights[index] / weight_total).quantize(
+                        _CENT, rounding=ROUND_HALF_UP
+                    )
+                else:
+                    allocated = (residual / len(remaining)).quantize(
+                        _CENT, rounding=ROUND_HALF_UP
+                    )
+                result[index] = allocated
+                left -= allocated
+            return [value or Decimal("0") for value in result]
+
+        def _item_rate(item: dict) -> Optional[Decimal]:
+            rates = {
+                head: _optional_decimal(item.get(f"{head}_rate"))
+                for head in ("cgst", "sgst", "igst", "cess")
+            }
+            if any(value is not None for value in rates.values()):
+                cgst = rates["cgst"] or Decimal("0")
+                sgst = rates["sgst"] or Decimal("0")
+                igst = rates["igst"] or Decimal("0")
+                return igst if igst else cgst + sgst
+
+            generic = _optional_decimal(
+                item.get("gst_rate", item.get("tax_rate"))
+            )
+            return generic
         
         for d in docs:
             sign = Decimal(d["sign"])
             cls = "b2b" if d["registered"] else "b2c"
             items = d["items"]
-            item_amounts = [_d(_safe(i.get("amount"))) for i in items]
-            items_total = sum(item_amounts, Decimal("0"))
-            
-            if items and items_total > 0:
-                shares = [(i, a / items_total) for i, a in zip(items, item_amounts)]
-            else:
-                shares = [(
-                    {
-                        "hsn_sac": d["hsn"], 
-                        "unit": None, 
-                        "quantity": 0, 
-                        "description": ""
-                    }, 
-                    Decimal("1")
-                )]
-                
-            parts = {
-                "taxable": _d(d["taxable"]), 
-                "cgst"   : _d(d["cgst"]), 
-                "sgst"   : _d(d["sgst"]),
-                "igst"   : _d(d["igst"]), 
-                "cess"   : _d(d["cess"]), 
-                "value"  : _d(d["grand"]),
+            if not items:
+                items = [{
+                    "hsn_sac": d["hsn"],
+                    "unit": None,
+                    "quantity": 0,
+                    "description": "",
+                }]
+
+            bases = [
+                _optional_decimal(item.get("taxable_amount"))
+                for item in items
+            ]
+            weights = [
+                _optional_decimal(item.get("amount"))
+                or _optional_decimal(item.get("taxable_amount"))
+                or _optional_decimal(item.get("total"))
+                or Decimal("0")
+                for item in items
+            ]
+            allocated_taxable = _allocate(
+                _d(d["taxable"]),
+                bases,
+                weights,
+                d["ref"],
+                "taxable values",
+            )
+
+            component_totals = {
+                head: _d(d[head]) for head in ("cgst", "sgst", "igst", "cess")
             }
-            
-            left = dict(parts)
-            for n, (item, share) in enumerate(shares):
-                last = n == len(shares) - 1
+            allocated_taxes = {}
+            for head, total in component_totals.items():
+                fixed = []
+                for item, taxable_value in zip(items, allocated_taxable):
+                    amount = _optional_decimal(item.get(f"{head}_amount"))
+                    if amount is None:
+                        rate = _optional_decimal(item.get(f"{head}_rate"))
+                        if rate is None:
+                            generic_rate = _optional_decimal(
+                                item.get("gst_rate", item.get("tax_rate"))
+                            )
+                            if generic_rate is not None:
+                                if head == "igst":
+                                    rate = generic_rate if d["supply"] == "inter" else Decimal("0")
+                                elif head in {"cgst", "sgst"}:
+                                    rate = generic_rate / 2 if d["supply"] == "intra" else Decimal("0")
+                        if rate is not None:
+                            amount = (
+                                taxable_value * rate / Decimal("100")
+                            ).quantize(_CENT, rounding=ROUND_HALF_UP)
+                    fixed.append(amount)
+                allocated_taxes[head] = _allocate(
+                    total,
+                    fixed,
+                    allocated_taxable,
+                    d["ref"],
+                    f"{head.upper()} amounts",
+                )
+
+            allocated_values = _allocate(
+                _d(d["grand"]),
+                [_optional_decimal(item.get("total")) for item in items],
+                weights,
+                d["ref"],
+                "line values",
+            )
+
+            for index, item in enumerate(items):
+                rate = _item_rate(item)
+                item_tax = sum(
+                    (allocated_taxes[head][index] for head in allocated_taxes),
+                    Decimal("0"),
+                )
+                taxable_value = allocated_taxable[index]
+                if rate is None and taxable_value > 0 and item_tax > 0:
+                    rate = _d(_snap_rate(
+                        float(item_tax / taxable_value * Decimal("100")),
+                        d["date"],
+                    ))
+                if rate is None:
+                    rate = _d(d["rate"])
+
                 alloc = {
-                    k: (left[k] if last else (parts[k] * share)).quantize(_CENT, rounding=ROUND_HALF_UP)
-                    for k in parts
+                    "taxable": taxable_value,
+                    "cgst": allocated_taxes["cgst"][index],
+                    "sgst": allocated_taxes["sgst"][index],
+                    "igst": allocated_taxes["igst"][index],
+                    "cess": allocated_taxes["cess"][index],
+                    "value": allocated_values[index],
                 }
-                for k in parts:
-                    left[k] -= alloc[k]
-                    
                 hsn = _clean_hsn(item.get("hsn_sac") or d["hsn"])
                 if hsn == "UNKNOWN":
                     problems.add("missing")
                 elif len(hsn) < self.min_hsn_digits:
                     problems.add(f"short:{hsn}")
                 uqc = to_uqc(item.get("unit"), hsn)
-                qty = Decimal("0") if uqc == "NA" else _d(_safe(item.get("quantity"), default=1.0 if items else 0.0))
+                qty = Decimal("0") if uqc == "NA" else _d(
+                    _safe(item.get("quantity"), default=1.0 if d["items"] else 0.0)
+                )
                 
-                for bucket in (split[(cls, hsn, uqc, d["rate"])], merged[(hsn, uqc, d["rate"])]):
+                for bucket in (
+                    split[(cls, hsn, uqc, float(rate))],
+                    merged[(hsn, uqc, float(rate))],
+                ):
                     bucket["description"] = bucket["description"] or str(item.get("description") or "")
                     bucket["qty"] += qty * sign
                     for k, v in alloc.items():

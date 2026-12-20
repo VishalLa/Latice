@@ -246,6 +246,7 @@ class GSTR1RecordModel(Base):
 
     invoice_number: Mapped[Optional[str]] = mapped_column(String(128))
     invoice_date: Mapped[Optional[date_]] = mapped_column(Date)
+    original_invoice_number: Mapped[Optional[str]] = mapped_column(String(128))
     invoice_value: Mapped[Optional[float]] = mapped_column(Float)
 
     recipient_gstin: Mapped[Optional[str]] = mapped_column(String(16))
@@ -274,6 +275,7 @@ class GSTR1RecordModel(Base):
             "table_type": self.table_type,
             "invoice_number": self.invoice_number,
             "invoice_date": self.invoice_date.isoformat() if self.invoice_date else None,
+            "original_invoice_number": self.original_invoice_number,
             "invoice_value": self.invoice_value,
             "recipient_gstin": self.recipient_gstin,
             "recipient_name": self.recipient_name,

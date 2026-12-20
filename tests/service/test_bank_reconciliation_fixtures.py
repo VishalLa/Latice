@@ -21,7 +21,7 @@ os.environ["STORAGE_DIR"] = "/tmp/latice-bank-matcher-tests"
 
 from entry_point import load_bank_statement, load_ledger
 from matcher import reconcile
-from service.run_pipelines import RunBankRec
+from service.pipeline.rec_pipeline import RunBankRec
 
 
 FIXTURES = Path(__file__).parent / "fixtures"

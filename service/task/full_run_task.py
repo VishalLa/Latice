@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from service.celery_app import celery_app
-from service.run_pipelines import FullRun
+from service.pipeline.full_pipeline import FullRun
 
 
 _full_run: Optional[FullRun] = None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from math import isfinite
 from typing import Optional, Callable
 
 from schema import (
@@ -13,7 +14,95 @@ from schema import (
     ClosingResult
 )
 from .general_ledger_class import GeneralLedger
-from .utils.helper import _parse_date, _safe
+from .utils.helper import _parse_date
+
+
+def _bill_amounts(bill: dict) -> dict[str, float]:
+    """Resolve invoice totals: taxable is net of discount; grand_total is payable."""
+    def _read(key: str) -> Optional[float]:
+        value = bill.get(key)
+        if value is None or value == "":
+            return None
+        try:
+            amount = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Bill amount {key!r} must be numeric.") from exc
+        if not isfinite(amount):
+            raise ValueError(f"Bill amount {key!r} must be finite.")
+        return round(amount, 2)
+
+    taxable = _read("taxable_amount")
+    subtotal = _read("subtotal")
+    discount = _read("discount") or 0.0
+    taxes = {
+        key: _read(f"{key}_amount") or 0.0
+        for key in ("cgst", "sgst", "igst", "cess")
+    }
+    other_charges = _read("other_charges") or 0.0
+    raw_round_off = _read("round_off")
+    round_off = raw_round_off or 0.0
+    grand_total = _read("grand_total")
+
+    for key, amount in (
+        ("taxable_amount", taxable),
+        ("subtotal", subtotal),
+        ("discount", discount),
+        *taxes.items(),
+        ("other_charges", other_charges),
+    ):
+        if amount is not None and amount < 0:
+            raise ValueError(f"Bill amount {key!r} cannot be negative.")
+
+    tax_total = round(sum(taxes.values()), 2)
+    if taxable is None:
+        if subtotal is not None:
+            taxable = round(subtotal - discount, 2)
+        elif grand_total is not None:
+            taxable = round(grand_total - tax_total - other_charges - round_off, 2)
+        else:
+            taxable = 0.0
+
+    if taxable < 0:
+        raise ValueError("Discount exceeds the bill's taxable base.")
+
+    expected_total = round(taxable + tax_total + other_charges + round_off, 2)
+    if grand_total is None:
+        grand_total = expected_total
+    else:
+        difference = round(grand_total - expected_total, 2)
+        if abs(difference) <= 0.01:
+            pass
+        elif raw_round_off is None and abs(difference) <= 1.0:
+            round_off = round(round_off + difference, 2)
+        else:
+            raise ValueError(
+                f"Bill totals do not reconcile: payable ₹{grand_total:.2f} "
+                f"differs from taxable + tax + charges + round-off "
+                f"(₹{expected_total:.2f})."
+            )
+
+    return {
+        "taxable_amount": taxable,
+        "gross_taxable": round(taxable + discount, 2),
+        "discount": discount,
+        **taxes,
+        "other_charges": other_charges,
+        "round_off": round_off,
+        "grand_total": grand_total,
+    }
+
+
+def _append_round_off(
+    lines: list[EntryLine],
+    amount: float,
+    positive_side: DrCr,
+    narration: str,
+) -> None:
+    if amount == 0:
+        return
+    negative_side = DrCr.CREDIT if positive_side == DrCr.DEBIT else DrCr.DEBIT
+    side = positive_side if amount > 0 else negative_side
+    lines.append(EntryLine(COA.ROUND_OFF, side, abs(amount), narration))
 
 
 class JournalBuilder:
@@ -39,7 +128,7 @@ class JournalBuilder:
         """
         Generate journal entry for a PURCHASE (input bill).
         Standard Indian purchase entry with GST:
-            Purchase A/c                Dr.   [taxable amount]
+            Purchase A/c                Dr.   [taxable amount + discount]
             Input CGST A/c              Dr.   [cgst amount]     ← ITC asset
             Input SGST A/c              Dr.   [sgst amount]     ← ITC asset
             Input IGST A/c              Dr.   [igst amount]     ← ITC asset
@@ -52,24 +141,20 @@ class JournalBuilder:
         Cash A/c or Bank A/c instead of Sundry Creditors.
         """
         bill = self._require_bill()
-
-        taxable     = _safe(bill.get("taxable_amount") or bill.get("subtotal"))
-        cgst        = _safe(bill.get("cgst_amount"))
-        sgst        = _safe(bill.get("sgst_amount"))
-        igst        = _safe(bill.get("igst_amount"))
-        cess        = _safe(bill.get("cess_amount"))
-        other_chg   = _safe(bill.get("other_charges"))
-        round_off   = _safe(bill.get("round_off"))
-        discount    = _safe(bill.get("discount"))
-        grand       = _safe(bill.get("grand_total"))
+        amounts = _bill_amounts(bill)
+        taxable = amounts["gross_taxable"]
+        cgst = amounts["cgst"]
+        sgst = amounts["sgst"]
+        igst = amounts["igst"]
+        cess = amounts["cess"]
+        other_chg = amounts["other_charges"]
+        round_off = amounts["round_off"]
+        discount = amounts["discount"]
+        grand = amounts["grand_total"]
         vendor      = bill.get("vendor_name") or "Unknown Vendor"
         pay_mode    = bill.get("payment_mode")
         inv_no      = bill.get("invoice_number") or "N/A"
         entry_date  = _parse_date(bill.get("invoice_date")) or self._today_fn()
-
-        if taxable == 0 and grand > 0:
-            taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
-            taxable = max(taxable, 0)
 
         lines: list[EntryLine] = []
 
@@ -86,9 +171,7 @@ class JournalBuilder:
             lines.append(EntryLine(COA.INPUT_CESS, DrCr.DEBIT, cess, f"Input GST Cess — Inv {inv_no}"))
         if other_chg > 0:
             lines.append(EntryLine(COA.OTHER_CHARGES, DrCr.DEBIT, other_chg, "Other charges / freight"))
-        if round_off != 0:
-            # Round off can be positive or negative on invoices
-            lines.append(EntryLine(COA.ROUND_OFF, DrCr.DEBIT, abs(round_off), "Round off"))
+        _append_round_off(lines, round_off, DrCr.DEBIT, "Round off")
 
         # Credit lines (If paid immediately → Cash / Bank, else → Sundry Creditor)
         if pay_mode:
@@ -98,33 +181,11 @@ class JournalBuilder:
             credit_account = COA.creditor_for(vendor)
             voucher_type = "Purchase Voucher"
 
-        credit_amount = grand if grand > 0 else (taxable + cgst + sgst + igst + cess + other_chg)
-
         if discount > 0:
-            credit_amount = round(credit_amount - discount, 2)
             lines.append(EntryLine(COA.DISCOUNT_RECV, DrCr.CREDIT, discount, "Discount received from vendor"))
 
-        if credit_amount > 0:
-            lines.append(EntryLine(credit_account, DrCr.CREDIT, credit_amount, f"Being purchase from {vendor} vide Inv {inv_no}"))
-
-        # Balance check & fix micro-rounding
-        total_dr = round(sum(l.amount for l in lines if l.dr_cr == DrCr.DEBIT), 2)
-        total_cr = round(sum(l.amount for l in lines if l.dr_cr == DrCr.CREDIT), 2)
-        diff = round(total_dr - total_cr, 2)
-
-        if diff != 0 and abs(diff) <= 1.0:
-            # Absorb into round-off
-            existing_roff = next((l for l in lines if l.account == COA.ROUND_OFF), None)
-            if existing_roff:
-                lines.remove(existing_roff)
-                new_amt = round(existing_roff.amount + abs(diff), 2)
-                if new_amt > 0:
-                    lines.append(EntryLine(COA.ROUND_OFF, existing_roff.dr_cr, new_amt, "Round off (adjusted)"))
-            else:
-                if diff > 0:
-                    lines.append(EntryLine(COA.ROUND_OFF, DrCr.CREDIT, diff, "Round off"))
-                else:
-                    lines.append(EntryLine(COA.ROUND_OFF, DrCr.DEBIT, abs(diff), "Round off"))
+        if grand > 0:
+            lines.append(EntryLine(credit_account, DrCr.CREDIT, grand, f"Being purchase from {vendor} vide Inv {inv_no}"))
 
         narration = (
             f"Being purchase of goods/services from {vendor}, "
@@ -148,7 +209,7 @@ class JournalBuilder:
         Generate journal entry for a SALE (output bill).
         Standard Indian sales entry with GST:
             <Buyer Name> A/c / Cash A/c / Bank A/c   Dr.   [grand total]
-              To Sales A/c                                Cr.   [taxable amount]
+              To Sales A/c                                Cr.   [taxable amount + discount]
               To Output CGST A/c                          Cr.   [cgst]  ← liability
               To Output SGST A/c                          Cr.   [sgst]  ← liability
               To Output IGST A/c                          Cr.   [igst]  ← liability
@@ -157,25 +218,21 @@ class JournalBuilder:
         Output GST is a liability — we collect it from the buyer and pay it to govt.
         """
         bill = self._require_bill()
-
-        taxable     = _safe(bill.get("taxable_amount") or bill.get("subtotal"))
-        cgst        = _safe(bill.get("cgst_amount"))
-        sgst        = _safe(bill.get("sgst_amount"))
-        igst        = _safe(bill.get("igst_amount"))
-        cess        = _safe(bill.get("cess_amount"))
-        other_chg   = _safe(bill.get("other_charges"))
-        round_off   = _safe(bill.get("round_off"))
-        discount    = _safe(bill.get("discount"))
-        grand       = _safe(bill.get("grand_total"))
+        amounts = _bill_amounts(bill)
+        taxable = amounts["gross_taxable"]
+        cgst = amounts["cgst"]
+        sgst = amounts["sgst"]
+        igst = amounts["igst"]
+        cess = amounts["cess"]
+        other_chg = amounts["other_charges"]
+        round_off = amounts["round_off"]
+        discount = amounts["discount"]
+        grand = amounts["grand_total"]
         buyer       = bill.get("buyer_name") or "Cash Customer"
         vendor      = bill.get("vendor_name") or ""
         pay_mode    = bill.get("payment_mode")
         inv_no      = bill.get("invoice_number") or "N/A"
         entry_date  = _parse_date(bill.get("invoice_date")) or self._today_fn()
-
-        if taxable == 0 and grand > 0:
-            taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
-            taxable = max(taxable, 0)
 
         lines: list[EntryLine] = []
 
@@ -190,15 +247,11 @@ class JournalBuilder:
             debit_account = COA.debtor_for(buyer)
             voucher_type = "Sales Voucher"
 
-        debit_amount = grand if grand > 0 else (taxable + cgst + sgst + igst + cess + other_chg)
-
         if discount > 0:
-            # Discount reduces what debtor pays, but we record the full sale
             lines.append(EntryLine(COA.DISCOUNT_GIVEN, DrCr.DEBIT, discount, "Discount allowed to customer"))
-            debit_amount = round(debit_amount - discount, 2)
 
-        if debit_amount > 0:
-            lines.append(EntryLine(debit_account, DrCr.DEBIT, debit_amount, f"Being sale to {buyer}"))
+        if grand > 0:
+            lines.append(EntryLine(debit_account, DrCr.DEBIT, grand, f"Being sale to {buyer}"))
 
         # Credit lines
         if taxable > 0:
@@ -213,19 +266,7 @@ class JournalBuilder:
             lines.append(EntryLine(COA.OUTPUT_CESS, DrCr.CREDIT, cess, f"Output GST Cess — Inv {inv_no}"))
         if other_chg > 0:
             lines.append(EntryLine(COA.OTHER_CHARGES, DrCr.CREDIT, other_chg, "Other charges billed"))
-        if round_off != 0:
-            lines.append(EntryLine(COA.ROUND_OFF, DrCr.CREDIT, abs(round_off), "Round off"))
-
-        # Balance micro-rounding fix
-        total_dr = round(sum(l.amount for l in lines if l.dr_cr == DrCr.DEBIT), 2)
-        total_cr = round(sum(l.amount for l in lines if l.dr_cr == DrCr.CREDIT), 2)
-        diff = round(total_dr - total_cr, 2)
-
-        if diff != 0 and abs(diff) <= 1.0:
-            if diff > 0:
-                lines.append(EntryLine(COA.ROUND_OFF, DrCr.CREDIT, diff, "Round off"))
-            else:
-                lines.append(EntryLine(COA.ROUND_OFF, DrCr.DEBIT, abs(diff), "Round off"))
+        _append_round_off(lines, round_off, DrCr.CREDIT, "Round off")
 
         narration = (
             f"Being sale of goods/services to {buyer}, "
@@ -251,24 +292,20 @@ class JournalBuilder:
         Reverse the purchase and input GST amounts, reducing the creditor or bank/cash liability.
         """
         bill = self._require_bill()
-
-        taxable   = _safe(bill.get("taxable_amount") or bill.get("subtotal"))
-        cgst      = _safe(bill.get("cgst_amount"))
-        sgst      = _safe(bill.get("sgst_amount"))
-        igst      = _safe(bill.get("igst_amount"))
-        cess      = _safe(bill.get("cess_amount"))
-        other_chg = _safe(bill.get("other_charges"))
-        round_off = _safe(bill.get("round_off"))
-        discount  = _safe(bill.get("discount"))
-        grand     = _safe(bill.get("grand_total"))
+        amounts = _bill_amounts(bill)
+        taxable = amounts["gross_taxable"]
+        cgst = amounts["cgst"]
+        sgst = amounts["sgst"]
+        igst = amounts["igst"]
+        cess = amounts["cess"]
+        other_chg = amounts["other_charges"]
+        round_off = amounts["round_off"]
+        discount = amounts["discount"]
+        grand = amounts["grand_total"]
         vendor    = bill.get("vendor_name") or "Unknown Vendor"
         pay_mode  = bill.get("payment_mode")
         inv_no    = bill.get("invoice_number") or "N/A"
         entry_date = _parse_date(bill.get("invoice_date")) or self._today_fn()
-
-        if taxable == 0 and grand > 0:
-            taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
-            taxable = max(taxable, 0)
 
         lines: list[EntryLine] = []
 
@@ -285,8 +322,9 @@ class JournalBuilder:
             lines.append(EntryLine(COA.INPUT_CESS, DrCr.CREDIT, cess, f"Input GST Cess reversed — Inv {inv_no}"))
         if other_chg > 0:
             lines.append(EntryLine(COA.OTHER_CHARGES, DrCr.CREDIT, other_chg, "Other charges reversed on purchase return"))
-        if round_off != 0:
-            lines.append(EntryLine(COA.ROUND_OFF, DrCr.CREDIT, abs(round_off), "Round off reversed on purchase return"))
+        _append_round_off(
+            lines, round_off, DrCr.CREDIT, "Round off reversed on purchase return"
+        )
         if discount > 0:
             lines.append(EntryLine(COA.DISCOUNT_RECV, DrCr.DEBIT, discount, "Discount received reversed on purchase return"))
 
@@ -297,12 +335,8 @@ class JournalBuilder:
             debit_account = COA.creditor_for(vendor)
             voucher_type = "Purchase Return Voucher"
 
-        debit_amount = grand if grand > 0 else (taxable + cgst + sgst + igst + cess + other_chg)
-        if discount > 0:
-            debit_amount = round(debit_amount - discount, 2)
-
-        if debit_amount > 0:
-            lines.append(EntryLine(debit_account, DrCr.DEBIT, debit_amount, f"Being purchase return to {vendor} — Inv {inv_no}"))
+        if grand > 0:
+            lines.append(EntryLine(debit_account, DrCr.DEBIT, grand, f"Being purchase return to {vendor} — Inv {inv_no}"))
 
         return JournalEntry(
             date=entry_date,
@@ -325,25 +359,21 @@ class JournalBuilder:
         Reverse the sales and output GST liability, reducing the debtor or bank/cash asset.
         """
         bill = self._require_bill()
-
-        taxable   = _safe(bill.get("taxable_amount") or bill.get("subtotal"))
-        cgst      = _safe(bill.get("cgst_amount"))
-        sgst      = _safe(bill.get("sgst_amount"))
-        igst      = _safe(bill.get("igst_amount"))
-        cess      = _safe(bill.get("cess_amount"))
-        other_chg = _safe(bill.get("other_charges"))
-        round_off = _safe(bill.get("round_off"))
-        discount  = _safe(bill.get("discount"))
-        grand     = _safe(bill.get("grand_total"))
+        amounts = _bill_amounts(bill)
+        taxable = amounts["gross_taxable"]
+        cgst = amounts["cgst"]
+        sgst = amounts["sgst"]
+        igst = amounts["igst"]
+        cess = amounts["cess"]
+        other_chg = amounts["other_charges"]
+        round_off = amounts["round_off"]
+        discount = amounts["discount"]
+        grand = amounts["grand_total"]
         buyer     = bill.get("buyer_name") or "Customer"
         vendor    = bill.get("vendor_name") or buyer
         pay_mode  = bill.get("payment_mode")
         inv_no    = bill.get("invoice_number") or "N/A"
         entry_date = _parse_date(bill.get("invoice_date")) or self._today_fn()
-
-        if taxable == 0 and grand > 0:
-            taxable = round(grand - cgst - sgst - igst - cess - other_chg, 2)
-            taxable = max(taxable, 0)
 
         lines: list[EntryLine] = []
 
@@ -354,12 +384,8 @@ class JournalBuilder:
             credit_account = COA.debtor_for(buyer)
             voucher_type = "Sales Return Voucher"
 
-        credit_amount = grand if grand > 0 else (taxable + cgst + sgst + igst + cess + other_chg)
-        if discount > 0:
-            credit_amount = round(credit_amount - discount, 2)
-
-        if credit_amount > 0:
-            lines.append(EntryLine(credit_account, DrCr.CREDIT, credit_amount, f"Being sales return credited by {buyer} — Inv {inv_no}"))
+        if grand > 0:
+            lines.append(EntryLine(credit_account, DrCr.CREDIT, grand, f"Being sales return credited by {buyer} — Inv {inv_no}"))
 
         if taxable > 0:
             lines.append(EntryLine(COA.SALES, DrCr.DEBIT, taxable, f"Sales return — Inv {inv_no}"))
@@ -373,8 +399,9 @@ class JournalBuilder:
             lines.append(EntryLine(COA.OUTPUT_CESS, DrCr.DEBIT, cess, f"Output GST Cess reversed on credit note — Inv {inv_no}"))
         if other_chg > 0:
             lines.append(EntryLine(COA.OTHER_CHARGES, DrCr.DEBIT, other_chg, "Other charges reversed on sales return"))
-        if round_off != 0:
-            lines.append(EntryLine(COA.ROUND_OFF, DrCr.DEBIT, abs(round_off), "Round off reversed on sales return"))
+        _append_round_off(
+            lines, round_off, DrCr.DEBIT, "Round off reversed on sales return"
+        )
         if discount > 0:
             lines.append(EntryLine(COA.DISCOUNT_GIVEN, DrCr.CREDIT, discount, "Discount allowed reversed on sales return"))
 
@@ -399,26 +426,38 @@ class JournalBuilder:
         if bill.get("_status") != "ok":
             return None
 
-        grand = _safe(bill.get("grand_total"))
+        amounts = _bill_amounts(bill)
+        grand = amounts["grand_total"]
         if grand <= 0:
             return None
 
         direction = bill.get("_direction", "input")
         return_type = bill.get("return_type")
+        accounting_return_type = bill.get("_accounting_return_type")
+        if "_accounting_return_type" not in bill and return_type in {
+            "credit_note", "debit_note", "sales_return", "purchase_return"
+        }:
+            accounting_return_type = (
+                "sales_return" if direction == "output" else "purchase_return"
+            )
 
-        try:
-            if return_type == "credit_note":
-                return self._sales_return_entry()
-            if return_type == "debit_note":
-                return self._purchase_return_entry()
-            if direction == "output":
-                return self._sales_entry()
-            else:
-                return self._purchase_entry()
-        except Exception as e:
-            # Log but don't crash — return None so caller can skip
-            print(f"  [journal] WARNING: Could not create entry for {bill.get('_source_file', '?')}: {e}")
-            return None
+        if accounting_return_type == "sales_return":
+            return self._sales_return_entry()
+        if accounting_return_type == "purchase_return":
+            return self._purchase_return_entry()
+
+        if direction == "output":
+            entry = self._sales_entry()
+        else:
+            entry = self._purchase_entry()
+
+        if return_type == "debit_note":
+            entry.voucher_type = (
+                "Sales Debit Note Voucher"
+                if direction == "output"
+                else "Purchase Debit Note Voucher"
+            )
+        return entry
 
 
     @classmethod

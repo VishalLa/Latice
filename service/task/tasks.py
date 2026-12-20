@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import os
 from datetime import date, datetime, timedelta
 from enum import Enum
 from functools import lru_cache
-import os
 from typing import Any
 
 from flask import Flask
@@ -46,8 +46,9 @@ from ..ledger_service.itc_service import ItcLedgerService
 from ..firm_service.firm_service import FirmService
 from ..firm_service.profile_service import ProfileService
 
+from ..gstr_service.generate_gstr import GenerateGSTR
 from ..payment_service import PaymentService
-from ..run_pipelines import RunBill
+from ..pipeline.bill_pipeline import RunBill
 from ..user_service import UserService
 
 
@@ -84,6 +85,7 @@ _RPC_METHODS = {
         "delete_account", "list_business_gstins"
     },
     "run_bill": {"create_bill", "list_bills", "resolve_bill_business"},
+    "generate_gstr": {"generate_gstr1", "generate_gstr3b"},
     "result": {
         "get_run_for_user", "list_runs_for_user", "find_run",
         "get_data_from_db", "delete_run_for_user",
@@ -130,10 +132,11 @@ def _run_api_call(operation: str, arguments: dict) -> Any:
 
         return promote(**kwargs)
 
-    for key in ("as_on", "date_from", "date_to", "period_start", "period_end"):
-        value = kwargs.get(key)
-        if isinstance(value, str):
-            kwargs[key] = date.fromisoformat(value)
+    if target != "generate_gstr":
+        for key in ("as_on", "date_from", "date_to", "period_start", "period_end"):
+            value = kwargs.get(key)
+            if isinstance(value, str):
+                kwargs[key] = date.fromisoformat(value)
             
     if isinstance(kwargs.get("expires_at"), str):
         kwargs["expires_at"] = datetime.fromisoformat(kwargs["expires_at"])
@@ -168,6 +171,7 @@ def _get_service_instance(target: str):
     factories = {
         "user": lambda: UserService(db_manager=manager),
         "run_bill": RunBill,
+        "generate_gstr": lambda: GenerateGSTR(db_manager=manager),
         "result": lambda: ResultBankRec(db_manager=manager),
         "reports": lambda: GenerateReports(db_manager=manager),
         "ledger": lambda: RebuildServiceLedger(db_manager=manager),

@@ -24,7 +24,12 @@ from schema import (
     TDSResult,
     section_on
 )
-from .utils.helper import _safe, _parse_date, _d
+from .utils.helper import (
+    _canonical_taxable_amount,
+    _safe,
+    _parse_date,
+    _d,
+)
 from .utils.identity import (
     deductee_type_from_pan,
     is_valid_gstin,
@@ -757,7 +762,7 @@ class TDSEngine:
         inv_no     = bill.get("invoice_number") or ""
         entry_date = _parse_date(bill.get("invoice_date")) or date.today()
         grand      = _safe(bill.get("grand_total"))
-        taxable    = _safe(bill.get("taxable_amount") or bill.get("subtotal"))
+        taxable    = _safe(_canonical_taxable_amount(bill))
         cgst       = _safe(bill.get("cgst_amount"))
         sgst       = _safe(bill.get("sgst_amount"))
         igst       = _safe(bill.get("igst_amount"))

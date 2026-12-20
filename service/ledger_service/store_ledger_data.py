@@ -16,6 +16,7 @@ from database import (
 )
 from ledger import TDSEngine
 
+from ledger.utils.helper import _parse_date
 from ..utils.helper import _log_db_errors, fy_label_for_date
 
 
@@ -57,6 +58,7 @@ class PushLedgerData:
         financial_year: str,
         tds_engine: TDSEngine,
         deductee_key: Optional[str] = None,
+        session: Optional[Session] = None,
     ) -> None:
         """
         Load this deductee's running totals (all sections, this user,
@@ -82,7 +84,10 @@ class PushLedgerData:
                     tds_engine._aggregates.get(slot, 0.0), row.running_gross
                 )
 
-        self.db_manager.run(_op)
+        if session is None:
+            self.db_manager.run(_op)
+        else:
+            _op(session)
 
 
     @_log_db_errors("persisting TDS aggregates")
@@ -91,6 +96,7 @@ class PushLedgerData:
         user_id: str,
         financial_year: str,
         tds_engine: TDSEngine,
+        session: Optional[Session] = None,
     ) -> None:
         """
         Write tds_engine._aggregates back to TDSAggregateModel after
@@ -118,7 +124,10 @@ class PushLedgerData:
                         running_gross=running,
                     ))
 
-        self.db_manager.run(_op)
+        if session is None:
+            self.db_manager.run(_op)
+        else:
+            _op(session)
 
 
     @_log_db_errors("inserting journal entry")
@@ -127,6 +136,7 @@ class PushLedgerData:
         user_id: str,
         journal_entry: JournalEntry,
         bill: Optional[BillModel] = None,
+        session: Optional[Session] = None,
     ) -> JournalEntryModel:
         """Persist one JournalEntry (with its EntryLines) for `user_id`."""
 
@@ -157,7 +167,9 @@ class PushLedgerData:
             session.refresh(model, attribute_names=["created_at"])
             return model
 
-        return self.db_manager.run(_op)
+        if session is None:
+            return self.db_manager.run(_op)
+        return _op(session)
 
 
     @_log_db_errors("inserting TDS entry")
@@ -166,6 +178,7 @@ class PushLedgerData:
         user_id: str,
         tds_entry: TDSEntry,
         journal_entry_model: Optional[JournalEntryModel] = None,
+        session: Optional[Session] = None,
     ) -> TDSEntryModel:
         """Persist one TDSEntry, linked back to its JournalEntryModel if known."""
 
@@ -197,7 +210,9 @@ class PushLedgerData:
             session.refresh(model, attribute_names=["created_at"])
             return model
 
-        return self.db_manager.run(_op)
+        if session is None:
+            return self.db_manager.run(_op)
+        return _op(session)
 
 
     @_log_db_errors("replacing GSTR-1 period data")
@@ -227,6 +242,7 @@ class PushLedgerData:
                     period_label=period_label, 
                     table_type="b2b",
                     invoice_number=row.get("invoice_number"),
+                    invoice_date=_parse_date(row.get("invoice_date")),
                     invoice_value=row.get("invoice_value"),
                     recipient_gstin=row.get("receiver_gstin"),
                     recipient_name=row.get("receiver_name"),
@@ -245,6 +261,9 @@ class PushLedgerData:
                     user_id=user_id, 
                     period_label=period_label, 
                     table_type="b2c_large",
+                    invoice_number=row.get("invoice_number"),
+                    invoice_date=_parse_date(row.get("invoice_date")),
+                    invoice_value=row.get("invoice_value"),
                     place_of_supply=row.get("place_of_supply"),
                     tax_rate=row.get("gst_rate"),
                     taxable_value=row.get("taxable_value", 0.0),
@@ -302,7 +321,25 @@ class PushLedgerData:
                         user_id=user_id,
                         period_label=period_label,
                         table_type=table_type,
+                        invoice_number=(
+                            row.get("invoice_number") or row.get("note_number")
+                        ),
+                        invoice_date=_parse_date(
+                            row.get("invoice_date") or row.get("note_date")
+                        ),
+                        original_invoice_number=row.get("original_invoice_number"),
+                        invoice_value=(
+                            row.get("invoice_value") or row.get("note_value")
+                        ),
+                        recipient_gstin=row.get("receiver_gstin"),
+                        recipient_name=row.get("receiver_name"),
+                        place_of_supply=row.get("place_of_supply"),
+                        tax_rate=row.get("gst_rate"),
                         taxable_value=row.get("taxable_value", 0.0),
+                        igst=row.get("igst", 0.0),
+                        cgst=row.get("cgst", 0.0),
+                        sgst=row.get("sgst", 0.0),
+                        cess=row.get("cess", 0.0),
                         raw=row,
                     ))
 

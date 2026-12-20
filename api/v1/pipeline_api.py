@@ -184,7 +184,10 @@ def fullrun():
         business_profile_id=business_profile_id,
     )
     if not business.get("ok"):
-        return jsonify({"ok": False, "error": business.get("error", "Invalid business selection.")}), 400
+        return jsonify({
+            "ok": False, 
+            "error": business.get("error", "Invalid business selection.")
+        }), 400
 
     bank_file = request.files.get("bank_statement") or request.files.get("bank_file")
     bill_files = request.files.getlist("bill_files") or request.files.getlist("bills")
@@ -298,6 +301,7 @@ def generate_gstr1_report():
         "status": "queued",
         "task_id": task.id,
         "status_url": f"/api/pipeline/tasks/{task.id}",
+        "download_url": f"/api/reports/tasks/{task.id}/download",
     }), 202
 
 

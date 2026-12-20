@@ -42,7 +42,7 @@ def list_bills():
     )), 200
 
 
-@app.route("list_gstin", methods=["GET"])
+@app.route("/list_gstin", methods=["GET"])
 @api_decrator("normal")
 def list_gstin():
     return jsonify(_get_service()[1].list_business_gstins(

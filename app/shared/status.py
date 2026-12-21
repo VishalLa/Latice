@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from . import run_quota
+from .utils import run_quota
 from .storage import read_json, run_ref, write_json
 
 

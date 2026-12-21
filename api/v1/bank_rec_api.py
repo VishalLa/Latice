@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 from service.client import ServiceClient, celery_app, enqueue_task
 
 from app.shared.message import EntryProcessMsg, T_ENTRY_PROCESS
-from app.shared import run_quota
+from app.shared.utils import run_quota
 from app.shared.status import get_status, request_cancel, set_status
 from app.shared.storage import resolve, run_ref, save_stream
 

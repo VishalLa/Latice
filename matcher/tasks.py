@@ -3,7 +3,7 @@ from __future__ import annotations
 from matcher import reconcile
 from schema import BankStatement, LedgerFormat
 
-from app.shared.failure import reject_message, retry_stage
+from app.shared.utils.failure import reject_message, retry_stage
 from app.shared.message import (
     BadMessage,
     MatcherRunMsg,

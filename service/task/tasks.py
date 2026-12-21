@@ -12,7 +12,7 @@ from flask_jwt_extended import JWTManager
 from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.exc import NoInspectionAvailable
 
-from app.shared.failure import reject_message, retry_stage
+from app.shared.utils.failure import reject_message, retry_stage
 from app.shared.message import (
     BadMessage,
     DBMarkFailedMsg,

@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional
 from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
-from app.shared.logging_utils import log_call as _log_call
+from app.shared.utils.logging_utils import log_call as _log_call
 from app.rate_limit import rate_limit
 
 _STATUS = {

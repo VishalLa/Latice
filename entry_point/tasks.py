@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 from celery import chord, group
 from entry_point import load_bank_statement, load_ledger
 
-from app.shared.failure import reject_message, retry_stage
+from app.shared.utils.failure import reject_message, retry_stage
 from app.shared.message import (
     BadMessage,
     DBPersistInputsMsg,

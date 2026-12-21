@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from .message import DBMarkFailedMsg, T_DB_MARK_FAILED
-from .status import set_status
+from ..message import DBMarkFailedMsg, T_DB_MARK_FAILED
+from ..status import set_status
 
 
 def fail_stage(

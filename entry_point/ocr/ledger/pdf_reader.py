@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from statistics import median
-from typing import List, Optional
+from typing import List
 
-from ._ocr import PaddlePageOCR
+from ._ocr import get_ledger_ocr
 from .common import ExtractedPage, OCRBox
 
 def _scale_box(box: OCRBox, width: float, height: float) -> OCRBox:
@@ -29,7 +29,6 @@ def extract_pdf_pages(
             "Install entry_point/ocr/requirements.txt."
         ) from exc
 
-    ocr: Optional[PaddlePageOCR] = None
     extracted: List[ExtractedPage] = []
     
     with pdfplumber.open(str(filepath)) as pdf:
@@ -39,14 +38,11 @@ def extract_pdf_pages(
             warnings: List[str] = []
             
             if use_page_ocr:
-                if ocr is None:
-                    ocr = PaddlePageOCR(use_gpu=use_gpu)
-                    
                 image = page.to_image(resolution=250).original
                 image_width, image_height = image.size
                 boxes = [
                     _scale_box(box, image_width, image_height)
-                    for box in ocr.recognize(image)
+                    for box in get_ledger_ocr(use_gpu=use_gpu).recognize(image)
                 ]
                 text = " ".join(box.text for box in boxes)
                 source = "paddleocr"

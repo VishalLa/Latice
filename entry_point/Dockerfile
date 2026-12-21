@@ -20,5 +20,4 @@ RUN useradd --create-home --uid 1000 appuser \
     && chown -R appuser:appuser /app /data /home/appuser
 
 USER appuser
-CMD ["celery", "-A", "entry_point.celery_app:celery_app", "worker", \
-     "-Q", "entry_point.queue", "-n", "entry@%h", "-c", "2", "--loglevel=info"]
+CMD ["python", "entry_point/init_ocr.py"]

@@ -52,6 +52,28 @@ services:
     networks: [backend_network]
     logging: *default-logging
 
+  ollama_model:
+    image: ollama/ollama:latest
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_NAME: ${OLLAMA_NAME:-gemma3:4b}
+    command: >-
+      until ollama list >/dev/null 2>&1; do sleep 2; done;
+      if ollama list | awk 'NR > 1 {print $1}' | grep -Fxq -- "$$OLLAMA_NAME"; then
+        echo "Ollama model '$$OLLAMA_NAME' is already available.";
+      else
+        echo "Pulling Ollama model '$$OLLAMA_NAME'...";
+        ollama pull "$$OLLAMA_NAME";
+      fi
+    volumes: [ollama_storage:/root/.ollama]
+    networks: [backend_network]
+    depends_on:
+      ollama:
+        condition: service_started
+    logging: *default-logging
+
   init_uploads:
     image: busybox
     user: "0:0"
@@ -118,18 +140,8 @@ services:
       dockerfile: entry_point/Dockerfile
     image: latice-entry:${TAG:-latest}
     command:
-      - celery
-      - -A
-      - entry_point.celery_app:celery_app
-      - worker
-      - -Q
-      - entry_point.queue,ocr.queue
-      - -n
-      - entry@%h
-      - -c
-      - ${ENTRY_CONCURRENCY:-2}
-      - --max-tasks-per-child=50
-      - --loglevel=info
+      - python
+      - entry_point/init_ocr.py
     environment:
       REDIS_URL: ${REDIS_URL}
       STORAGE_DIR: /data/uploads
@@ -168,6 +180,13 @@ services:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_NAME: ${OLLAMA_NAME:-gemma3:4b}
     volumes: [bill_uploads:/data/uploads]
+    depends_on:
+      redis_server:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      ollama_model:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "celery -A matcher.celery_app:celery_app inspect ping -d \"matcher@$$HOSTNAME\" -t 10 | grep -q pong"]
       interval: 30s

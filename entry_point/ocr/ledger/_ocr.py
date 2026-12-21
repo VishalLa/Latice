@@ -1,10 +1,19 @@
 import logging
 import re
-from typing import Any, List
+from typing import Any, List, Optional
 
 from .common import OCRBox
 
 logger = logging.getLogger(__name__)
+
+ledger_ocr_instance: Optional["PaddlePageOCR"] = None
+
+
+def get_ledger_ocr(use_gpu: bool = False, lang: str = "en") -> "PaddlePageOCR":
+    global ledger_ocr_instance
+    if ledger_ocr_instance is None:
+        ledger_ocr_instance = PaddlePageOCR(use_gpu=use_gpu, lang=lang)
+    return ledger_ocr_instance
 
 
 class PaddlePageOCR:

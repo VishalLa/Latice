@@ -1,3 +1,4 @@
+import importlib
 import logging
 import re
 from typing import Any, List, Optional
@@ -21,6 +22,7 @@ class PaddlePageOCR:
         self, use_gpu: bool = False, lang: str = "en"
     ) -> None:
         try:
+            importlib.import_module("pyclipper")
             from paddleocr import PaddleOCR
         except ImportError as exc:
             raise RuntimeError(

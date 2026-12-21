@@ -3,6 +3,7 @@ Flask-Cors==6.0.5
 Flask-JWT-Extended==4.7.4
 Flask-Limiter[redis]>=3.8
 Werkzeug==3.1.8
+PyJWT==2.13.0
 passlib==1.7.4
 celery==5.6.3
 redis==7.4.1

@@ -1,3 +1,4 @@
+import importlib
 from pathlib import Path
 from typing import List, Tuple, Dict, Any, Optional
 
@@ -49,6 +50,7 @@ class OCR:
         self, lang: str = "en", use_gpu: bool = False
     ) -> None:
         try:
+            importlib.import_module("pyclipper")
             from paddleocr import PaddleOCR
         except ImportError as exc:
             raise RuntimeError(

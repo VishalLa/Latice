@@ -9,7 +9,7 @@ from uuid import uuid4
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
-from app.shared import storage
+import app.shared.storage as storage
 
 
 _ALLOWED_SIGNATURES = {

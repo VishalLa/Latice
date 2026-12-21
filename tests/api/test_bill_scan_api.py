@@ -20,7 +20,8 @@ def api(tmp_path, monkeypatch):
     }.items():
         monkeypatch.setenv(name, value)
 
-    from app.shared import get_settings, rate_limit_settings, storage
+    from app.shared.settings import get_settings, rate_limit_settings
+    import app.shared.storage as storage
 
     get_settings.cache_clear()
     rate_limit_settings.cache_clear()

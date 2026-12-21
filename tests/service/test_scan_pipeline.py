@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from werkzeug.datastructures import FileStorage
 
-from app.shared import storage
+import app.shared.storage as storage
 from service.pipeline.bill import scan_pipeline
 
 

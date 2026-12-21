@@ -25,7 +25,7 @@ os.environ["JWT_SECRET_KEY"] = "api-tests-only-jwt-secret-not-production"
 os.environ["RATELIMIT_REDIS_URL"] = "memory://"
 os.environ["RATELIMIT_ENABLED"] = "true"
 
-from app.shared import get_settings, rate_limit_settings
+from app.shared.settings import get_settings, rate_limit_settings
 rate_limit_settings.cache_clear()
 get_settings.cache_clear()
 

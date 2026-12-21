@@ -12,11 +12,11 @@ from database import (
     User,
     RevokedTokenModel,
 )
-from app.shared import verify_token
+from app.shared.utils.security import verify_token
 
 from .utils.helper import _log_db_errors
 from ._base import Base
-from app.shared import is_valid_email
+from app.shared.utils.validation import is_valid_email
 
 
 class UserService:

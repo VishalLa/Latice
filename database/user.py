@@ -8,7 +8,7 @@ from sqlalchemy import DateTime, String, Integer, Boolean
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.shared import hash_password, verify_password
+from app.shared.utils.security import hash_password, verify_password
 
 from .base import Base, _uuid
 if TYPE_CHECKING:

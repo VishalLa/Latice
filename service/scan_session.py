@@ -10,7 +10,7 @@ from typing import Any
 
 import redis
 
-from app.shared import get_settings
+from app.shared.settings import get_settings
 
 SCAN_SESSION_TTL_SECONDS = 30
 _KEY_PREFIX = "lattic:bill_scan:session:"

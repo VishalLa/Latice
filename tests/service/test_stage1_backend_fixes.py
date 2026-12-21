@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 def test_rpc_whitelist_includes_firm_profile_itc_and_payment_methods(monkeypatch, tmp_path):
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
-    from app.shared import get_settings
+    from app.shared.settings import get_settings
 
     get_settings.cache_clear()
     from service.task.tasks import _RPC_METHODS
@@ -177,7 +177,7 @@ def test_generate_gstr_rpc_service_factory_injects_database_manager(monkeypatch)
 
 def test_gstr1_task_generates_report_after_building_return(monkeypatch):
     monkeypatch.setenv("STORAGE_DIR", "/tmp/latice-stage1-reports")
-    from app.shared import get_settings
+    from app.shared.settings import get_settings
 
     get_settings.cache_clear()
     from service.task import bill_tasks, report_tasks
@@ -227,7 +227,7 @@ def test_gstr1_task_generates_report_after_building_return(monkeypatch):
 
 def test_gstr3b_task_exports_workbook_and_returns_generic_download_key(monkeypatch):
     monkeypatch.setenv("STORAGE_DIR", "/tmp/latice-stage1-reports")
-    from app.shared import get_settings
+    from app.shared.settings import get_settings
 
     get_settings.cache_clear()
     from service.task import bill_tasks, report_tasks

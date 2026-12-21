@@ -5,7 +5,7 @@ Requires: Flask-Limiter[redis]>=3.8 (older versions don't know the
 
 Usage in an API file:
 
-    from app.shared.rate_limit import rate_limit, fail_closed
+    from app.rate_limit import rate_limit, fail_closed
 
     @app.route("/x", methods=["POST"])
     @rate_limit("heavy")          # tiers: auth | heavy | normal | poll

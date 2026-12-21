@@ -15,7 +15,7 @@ from flask_jwt_extended import (
 from service.email_service import EmailService
 from service.client import ServiceClient
 
-from app.shared import is_valid_email
+from app.shared.utils.validation import is_valid_email
 
 from ..helper import api_decrator
 

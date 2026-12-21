@@ -22,7 +22,7 @@ from database import (
     AuditInvestigationItemModel,
     JournalEntryModel,
 )
-from app.shared import _default_storage_dir
+from app.shared.settings import _default_storage_dir
 from schema import (
     LedgerFormat as SchemaLedger,
     BankStatement as SchemaBank
@@ -116,7 +116,7 @@ class ResultBankRec:
         return f"bank-recon-{run_id}.xlsx"
 
     def _report_path(self, run_id: str) -> str:
-        from app.shared import Config
+        from app.shared.settings import Config
         return os.path.join(Config().from_env().STORAGE_DIR, self._report_filename(run_id))
 
 

@@ -10,11 +10,8 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from app.rate_limit import fail_closed, limiter
-from app.shared import (
-    get_settings,
-    rate_limit_settings,
-    run_quota,
-)
+from app.shared.settings import get_settings, rate_limit_settings
+import app.shared.utils.run_quota as run_quota
 
 
 @pytest.fixture

@@ -23,7 +23,7 @@ def api(tmp_path, monkeypatch):
                         "RATELIMIT_HEAVY": "1000 per hour", "RATELIMIT_DEFAULT": "1000 per minute"}.items():
         monkeypatch.setenv(name, value)
     from app.rate_limit import limiter
-    from app.shared import rate_limit_settings
+    from app.shared.settings import rate_limit_settings
     rate_limit_settings.cache_clear()
     limiter.reset()
     try:

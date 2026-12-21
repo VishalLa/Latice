@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from flask import Flask
-    from app.shared.settings import APISettings
+    from app.shared import APISettings
 
 
 logger = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ def create_app() -> Flask:
         profile_app,
         report_app,
     )
-    from app.shared.settings import APISettings
+    from app.shared import APISettings
     from app.rate_limit import init_rate_limiting, limiter
 
     config = APISettings.from_env()

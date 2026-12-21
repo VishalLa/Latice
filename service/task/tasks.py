@@ -13,8 +13,7 @@ from flask_jwt_extended import JWTManager
 from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.exc import NoInspectionAvailable
 
-from app.shared.utils.failure import reject_message, retry_stage
-from app.shared.message import (
+from app.shared import (
     BadMessage,
     DBMarkFailedMsg,
     DBPersistInputsMsg,
@@ -26,11 +25,14 @@ from app.shared.message import (
     T_MATCHER_RUN,
     T_SERVICE_SAVE,
     ServiceSaveMsg,
+    get_settings,
+    is_cancel_requested,
+    read_json,
+    reject_message,
+    resolve,
+    retry_stage,
+    set_status,
 )
-from app.shared.status import is_cancel_requested
-from app.shared.settings import get_settings
-from app.shared.status import set_status
-from app.shared.storage import read_json, resolve
 
 from ..celery_app import celery_app
 

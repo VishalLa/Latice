@@ -182,7 +182,7 @@ import json
 
 from langchain_core.runnables import RunnableLambda
 
-from app.shared.settings import Config
+from app.shared import Config
 from matcher.ai_matcher.ai_matcher import AIMatcher
 from matcher.residual_reconciler import reconcile_residuals
 from schema import BankStatement, LedgerFormat

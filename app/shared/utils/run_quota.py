@@ -7,7 +7,7 @@ from urllib.parse import urlparse, urlunparse
 
 import redis
 
-from app.shared.settings import get_settings, rate_limit_settings
+from ..settings import get_settings, rate_limit_settings
 
 logger = logging.getLogger(__name__)
 

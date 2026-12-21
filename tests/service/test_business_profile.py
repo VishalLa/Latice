@@ -309,7 +309,7 @@ class TestGstr1Wiring:
 def client(stack, monkeypatch):
     pytest.importorskip("flask_jwt_extended")
     from app.rate_limit import limiter
-    from app.shared.settings import rate_limit_settings
+    from app.shared import rate_limit_settings
     rate_limit_settings.cache_clear()
     limiter.reset()
     from flask import Flask

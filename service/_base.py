@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from database import DatabaseManager
-from app.shared.settings import Config
+from app.shared import Config
 
 class Base:
     def __init__(

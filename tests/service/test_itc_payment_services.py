@@ -25,7 +25,7 @@ def env(tmp_path, monkeypatch):
         from service.payment_service import PaymentService
         from service.firm_service.profile_service import ProfileService
         from service.gstr_service.generate_gstr import GenerateGSTR
-        from service.pipeline.bill_pipeline import RunBill
+        from service.pipeline.bill.bill_pipeline import RunBill
     except ImportError as exc:
         pytest.skip(f"service layer not importable here: {exc}")
 

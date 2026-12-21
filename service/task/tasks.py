@@ -48,7 +48,8 @@ from ..firm_service.profile_service import ProfileService
 
 from ..gstr_service.generate_gstr import GenerateGSTR
 from ..payment_service import PaymentService
-from ..pipeline.bill_pipeline import RunBill
+from ..pipeline.bill.bill_pipeline import RunBill
+from ..pipeline.bill.scan_pipeline import ScanBill
 from ..user_service import UserService
 
 
@@ -85,6 +86,7 @@ _RPC_METHODS = {
         "delete_account", "list_business_gstins"
     },
     "run_bill": {"create_bill", "list_bills", "resolve_bill_business"},
+    "scan_bill": {"process_stored_bills"},
     "generate_gstr": {"generate_gstr1", "generate_gstr3b"},
     "result": {
         "get_run_for_user", "list_runs_for_user", "find_run",
@@ -171,6 +173,14 @@ def _get_service_instance(target: str):
     factories = {
         "user": lambda: UserService(db_manager=manager),
         "run_bill": RunBill,
+        "scan_bill": lambda: ScanBill(
+            RunBill(),
+            enqueue=lambda task_name, *, args, task_id: celery_app.send_task(
+                task_name,
+                args=args,
+                task_id=task_id,
+            ),
+        ),
         "generate_gstr": lambda: GenerateGSTR(db_manager=manager),
         "result": lambda: ResultBankRec(db_manager=manager),
         "reports": lambda: GenerateReports(db_manager=manager),

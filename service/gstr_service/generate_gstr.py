@@ -26,7 +26,7 @@ from database import (
 
 from ..ledger_service.itc_service import ItcLedgerService
 from ..ledger_service.store_ledger_data import PushLedgerData
-from ..pipeline.bill_pipeline import RunBill
+from ..pipeline.bill.bill_pipeline import RunBill
 from ..utils.helper import _log_call
 from .._base import Base
 

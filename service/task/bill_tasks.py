@@ -4,7 +4,7 @@ from typing import Optional, Any, Dict
 
 from ..celery_app import celery_app
 from ..gstr_service.generate_gstr import GenerateGSTR
-from ..pipeline.bill_pipeline import RunBill
+from ..pipeline.bill.bill_pipeline import RunBill
 
 
 _run_bill: Optional[RunBill] = None

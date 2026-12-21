@@ -32,6 +32,29 @@ class FakeRedis:
     def delete(self, key):
         return int(self.values.pop(key, None) is not None)
 
+    def eval(self, script, _key_count, key, *args):
+        raw = self.get(key)
+        if raw is None:
+            return 0
+
+        session = json.loads(raw)
+        if "session.token_hash ~= ARGV[1]" in script:
+            if session.get("token_hash") != args[0]:
+                return 0
+            if session.get("status") not in {"waiting", "rejected"}:
+                return 0
+            session["status"] = "processing"
+            updated = json.dumps(session)
+            self.values[key] = (updated, self.values[key][1])
+            return updated
+
+        if session.get("status") != "processing":
+            return 0
+        session["status"] = args[0]
+        session["result"] = json.loads(args[1])
+        self.values[key] = (json.dumps(session), self.values[key][1])
+        return 1
+
 
 @pytest.fixture
 def fake_redis(monkeypatch):
@@ -100,6 +123,30 @@ def test_close_revokes_session(fake_redis):
     assert scan_session.close(session_id)
     assert not scan_session.close(session_id)
     assert scan_session.verify(session_id, token) is None
+
+
+def test_upload_claim_is_one_time_and_keeps_original_expiry(fake_redis):
+    session_id, token = scan_session.create(
+        owner_ctx={"user_id": "user-1"},
+        direction="input",
+        business_profile_id=None,
+    )
+    key = f"{scan_session._KEY_PREFIX}{session_id}"
+    fake_redis.now += 12
+
+    claimed = scan_session.claim_upload(session_id, token)
+    assert claimed["status"] == "processing"
+    assert fake_redis.ttl(key) == 18
+    assert scan_session.claim_upload(session_id, token) is None
+
+    assert scan_session.finish_upload(
+        session_id,
+        status="uploaded",
+        result={"accepted": [{"bill_id": "bill-1"}], "rejected": []},
+    )
+    assert scan_session.load(session_id)["status"] == "uploaded"
+    assert fake_redis.ttl(key) == 18
+    assert scan_session.claim_upload(session_id, token) is None
 
 
 def test_create_rejects_invalid_direction(fake_redis):

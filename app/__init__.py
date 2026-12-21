@@ -95,6 +95,7 @@ def create_app() -> Flask:
     from api.v1 import (
         auth_app,
         bank_rec_app,
+        bill_scan_app,
         bills_app,
         client_app,
         firm_app,
@@ -153,5 +154,6 @@ def create_app() -> Flask:
     app.register_blueprint(payment_app,  url_prefix="/api/payments")
     app.register_blueprint(firm_app,     url_prefix="/api/firms")
     app.register_blueprint(client_app,   url_prefix="/api/clients")
+    app.register_blueprint(bill_scan_app, url_prefix="/api/bill-scan")
 
     return app

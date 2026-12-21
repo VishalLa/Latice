@@ -10,7 +10,7 @@ from database import JournalEntryModel
 from schema import journal_entries_to_ledger_records
 
 from .rec_pipeline import RunBankRec
-from .bill_pipeline import RunBill
+from .bill.bill_pipeline import RunBill
 
 from ..ledger_service.rebuild_service_ledger import RebuildServiceLedger
 from .._base import Base

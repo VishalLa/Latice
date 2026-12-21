@@ -9,6 +9,7 @@ from .firm.firm_api import app as firm_app
 from .firm.client_api import app as client_app
 from .firm.profile_api import app as profile_app
 from .payment_api import app as payment_app
+from .bill_scan_api import app as bill_scan_app
 
 __all__ = [
     "auth_app",
@@ -22,4 +23,5 @@ __all__ = [
     "client_app",
     "profile_app",
     "payment_app",
+    "bill_scan_app",
 ]

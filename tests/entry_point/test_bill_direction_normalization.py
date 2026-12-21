@@ -8,8 +8,8 @@ from entry_point import (
 )
 from entry_point.ocr.bills import bill_parser
 from ledger.journal import JournalBuilder
-from service.pipeline import bill_pipeline as run_pipelines
-from service.pipeline.bill_pipeline import RunBill
+from service.pipeline.bill import bill_pipeline as run_pipelines
+from service.pipeline.bill.bill_pipeline import RunBill
 
 
 def test_get_direction_uses_provided_gstin_party_match() -> None:

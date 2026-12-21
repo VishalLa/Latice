@@ -179,7 +179,7 @@ class TestRealRoutesAreScoped:
     def test_bill_upload_process_and_status_flow_succeeds(self, env, monkeypatch):
         from api.v1 import pipeline_api
         from database import BillModel, BusinessProfileModel
-        from service.pipeline.bill_pipeline import RunBill
+        from service.pipeline.bill.bill_pipeline import RunBill
 
         run_bill = RunBill.__new__(RunBill)
         run_bill.db_manager = env.db

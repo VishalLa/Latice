@@ -21,6 +21,7 @@ def test_rpc_whitelist_includes_firm_profile_itc_and_payment_methods(monkeypatch
         "itc": {"ledger_summary", "list_periods", "get_period", "uncommit_period", "list_invoices", "reset_invoice", "list_events"},
         "payment": {"list_payments", "delete_payment", "suggest", "confirm", "record_manual", "auto_link"},
         "generate_gstr": {"generate_gstr1", "generate_gstr3b"},
+        "scan_bill": {"process_stored_bills"},
     }
 
     for target, methods in expected.items():
@@ -55,6 +56,64 @@ def test_generate_gstr_rpc_passes_iso_period_dates_as_strings(monkeypatch):
     assert result == {"status": "success"}
     assert calls["period_start"] == "2025-06-01"
     assert calls["period_end"] == "2025-06-30"
+
+
+def test_scan_bill_rpc_dispatches_to_scan_service(monkeypatch):
+    from service.task import tasks
+
+    calls = {}
+
+    def process_stored_bills(**kwargs):
+        calls.update(kwargs)
+        return {"accepted": [], "rejected": []}
+
+    monkeypatch.setattr(
+        tasks,
+        "_get_service_instance",
+        lambda target: SimpleNamespace(
+            process_stored_bills=process_stored_bills
+        ) if target == "scan_bill" else None,
+    )
+
+    result = tasks._run_api_call(
+        "scan_bill.process_stored_bills",
+        {
+            "uploads": [{"file_ref": "bill-scan-inbox/s/u", "filename": "b.png"}],
+            "user_id": "u1",
+            "direction": "input",
+            "business_gstin": None,
+            "business_profile_id": None,
+        },
+    )
+
+    assert result == {"accepted": [], "rejected": []}
+    assert calls["user_id"] == "u1"
+    assert calls["uploads"][0]["file_ref"] == "bill-scan-inbox/s/u"
+
+
+def test_scan_bill_service_factory_uses_run_bill_and_task_enqueue(monkeypatch):
+    from service.task import tasks
+
+    bill_pipeline = object()
+    instance = object()
+    calls = {}
+
+    def fake_scan_bill(pipeline, *, enqueue):
+        calls["pipeline"] = pipeline
+        calls["enqueue"] = enqueue
+        return instance
+
+    monkeypatch.setattr(tasks, "Base", lambda: SimpleNamespace(get_manager=object()))
+    monkeypatch.setattr(tasks, "RunBill", lambda: bill_pipeline)
+    monkeypatch.setattr(tasks, "ScanBill", fake_scan_bill)
+    tasks._get_service_instance.cache_clear()
+    try:
+        assert tasks._get_service_instance("scan_bill") is instance
+    finally:
+        tasks._get_service_instance.cache_clear()
+
+    assert calls["pipeline"] is bill_pipeline
+    assert callable(calls["enqueue"])
 
 
 def test_generate_gstr_rpc_service_factory_injects_database_manager(monkeypatch):

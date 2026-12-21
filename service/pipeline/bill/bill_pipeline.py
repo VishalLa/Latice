@@ -24,7 +24,7 @@ from entry_point import (
 
 from ...ledger_service.store_ledger_data import PushLedgerData
 
-from ...utils.helper import _safe_float, fy_label_for_date, _log_call
+from ...utils.helper import _safe_float, fy_label_for_date
 from ..._base import Base
 
 
@@ -137,7 +137,6 @@ class RunBill:
             "business_profile_id": None,
         }
 
-    @_log_call
     def resolve_bill_business(
         self,
         user_id: str,
@@ -532,7 +531,6 @@ class RunBill:
         )
 
 
-    @_log_call
     def create_bill(
         self,
         user_id: str,
@@ -559,7 +557,6 @@ class RunBill:
         return self.db_manager.run(_op)
 
 
-    @_log_call
     def list_bills(
         self,
         user_id: str,
@@ -613,7 +610,6 @@ class RunBill:
         return self.db_manager.run(_op)
     
     
-    @_log_call
     def process_bill(
         self,
         bill_id: str,

@@ -58,9 +58,12 @@ def test_generate_gstr_rpc_passes_iso_period_dates_as_strings(monkeypatch):
     assert calls["period_end"] == "2025-06-30"
 
 
-def test_scan_bill_rpc_dispatches_to_scan_service(monkeypatch):
+def test_scan_bill_rpc_dispatches_to_scan_service(monkeypatch, caplog):
+    import logging
+
     from service.task import tasks
 
+    caplog.set_level(logging.INFO, logger=tasks.__name__)
     calls = {}
 
     def process_stored_bills(**kwargs):
@@ -89,6 +92,11 @@ def test_scan_bill_rpc_dispatches_to_scan_service(monkeypatch):
     assert result == {"accepted": [], "rejected": []}
     assert calls["user_id"] == "u1"
     assert calls["uploads"][0]["file_ref"] == "bill-scan-inbox/s/u"
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == tasks.__name__
+    ] == ["Service operation scan_bill.process_stored_bills"]
 
 
 def test_scan_bill_service_factory_uses_run_bill_and_task_enqueue(monkeypatch):
@@ -114,6 +122,35 @@ def test_scan_bill_service_factory_uses_run_bill_and_task_enqueue(monkeypatch):
 
     assert calls["pipeline"] is bill_pipeline
     assert callable(calls["enqueue"])
+
+
+def test_database_error_decorator_only_logs_database_failures(caplog):
+    import logging
+
+    import pytest
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from service.utils.helper import _log_db_errors
+
+    @_log_db_errors("loading test data")
+    def successful_database_operation():
+        return "ok"
+
+    @_log_db_errors("loading test data")
+    def failed_database_operation():
+        raise SQLAlchemyError("database unavailable")
+
+    caplog.set_level(logging.INFO, logger="service.utils.helper")
+    assert successful_database_operation() == "ok"
+    assert caplog.records == []
+
+    with pytest.raises(SQLAlchemyError, match="database unavailable"):
+        failed_database_operation()
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "service.utils.helper"
+    ] == ["Database error while loading test data"]
 
 
 def test_generate_gstr_rpc_service_factory_injects_database_manager(monkeypatch):

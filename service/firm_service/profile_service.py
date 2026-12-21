@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from database import BusinessProfileModel, DatabaseManager
 from ledger.business_profile import clean_profile, describe_entity
 
-from ..utils.helper import _fail
+from ..utils.helper import _fail, _log_db_errors
 
 _MAX_PROFILES_PER_USER = 50
 
@@ -111,6 +111,7 @@ class ProfileService:
 
         return self.db_manager.run(_op)
 
+    @_log_db_errors("creating business profile")
     def create_profile(
         self,
         user_id: str,
@@ -151,6 +152,7 @@ class ProfileService:
 
         return self.db_manager.run(_op)
 
+    @_log_db_errors("updating business profile")
     def update_profile(
         self,
         user_id: str,
@@ -237,6 +239,7 @@ class ProfileService:
 
         return self.db_manager.run(_op)
 
+    @_log_db_errors("deleting business profile")
     def delete_profile(
         self,
         user_id: str,

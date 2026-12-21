@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -51,6 +52,8 @@ from ..payment_service import PaymentService
 from ..pipeline.bill.bill_pipeline import RunBill
 from ..pipeline.bill.scan_pipeline import ScanBill
 from ..user_service import UserService
+
+logger = logging.getLogger(__name__)
 
 
 def _jsonable(value: Any) -> Any:
@@ -127,6 +130,8 @@ def _run_api_call(operation: str, arguments: dict) -> Any:
     
     if method not in _RPC_METHODS.get(target, set()):
         raise ValueError(f"Unsupported service operation: {operation!r}")
+
+    logger.info("Service operation %s", operation)
 
     kwargs = dict(arguments)
     if target == "admin":

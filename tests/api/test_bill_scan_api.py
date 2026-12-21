@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from io import BytesIO
 
 import pytest
@@ -217,3 +218,21 @@ def test_scan_upload_requires_token_and_creation_requires_auth(api):
 
     assert upload_response.status_code == 401
     assert api.scanned == []
+
+
+def test_api_decorator_logs_the_operation_once(api, caplog):
+    caplog.set_level(logging.INFO, logger="api.helper")
+
+    response = api.client.post(
+        "/api/bill-scan/sessions",
+        headers=api.owner_headers,
+        json={"direction": "input"},
+    )
+
+    assert response.status_code == 201
+    records = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "api.helper"
+    ]
+    assert records == ["API operation POST bill_scan_api.create_scan_session"]

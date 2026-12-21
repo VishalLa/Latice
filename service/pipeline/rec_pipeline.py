@@ -13,7 +13,6 @@ from entry_point import (
 from ..bank_rec_service.store_bank_rec_data import PushBankRecData
 from ..bank_rec_service.run_result_service_bank_rec import ResultBankRec
 
-from ..utils.helper import _log_call
 from .._base import Base
 
 
@@ -113,7 +112,6 @@ class RunBankRec:
             os.remove(bank_path)
     
     
-    @_log_call
     def process_pre_data(
         self,
         statements_data: List[Dict[str, Any]],
@@ -126,7 +124,6 @@ class RunBankRec:
         return {"status": "success" if success else "failed"}
     
     
-    @_log_call
     def process_post_data(
         self, 
         matches_data: List[Dict[str, Any]], 
@@ -141,7 +138,6 @@ class RunBankRec:
         return {"status": "success" if success else "failed"}
         
         
-    @_log_call
     def run_reconciliation_pipeline(
         self,
         run_id: str,

@@ -210,6 +210,38 @@ class TestService:
         assert row == (GSTIN, "DELA12345B", True)
         assert db.run(lambda s: ProfileService.default_for(s, "u2")) is None
 
+
+def test_firm_and_profile_writes_log_database_errors(caplog):
+    import logging
+    from types import SimpleNamespace
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from service.firm_service.firm_service import FirmService
+    from service.firm_service.profile_service import ProfileService
+
+    def fail_database_operation(_operation):
+        raise SQLAlchemyError("database unavailable")
+
+    caplog.set_level(logging.ERROR, logger="service.utils.helper")
+    firm_service = FirmService(SimpleNamespace(run=fail_database_operation))
+    profile_service = ProfileService(SimpleNamespace(run=fail_database_operation))
+
+    with pytest.raises(SQLAlchemyError, match="database unavailable"):
+        firm_service.create_firm(user_id="u1", name="Test Firm")
+    with pytest.raises(SQLAlchemyError, match="database unavailable"):
+        profile_service.create_profile(user_id="u1", data=make())
+
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "service.utils.helper"
+    ] == [
+        "Database error while creating firm",
+        "Database error while creating business profile",
+    ]
+
+
 class TestGstr1Wiring:
 
     @staticmethod

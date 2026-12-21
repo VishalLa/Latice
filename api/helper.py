@@ -1,10 +1,13 @@
+import logging
+from functools import wraps
 from typing import Any, Dict, Optional
 
 from flask import jsonify, request
 from flask_jwt_extended import jwt_required
 
-from app.shared.utils.logging_utils import log_call as _log_call
 from app.rate_limit import rate_limit
+
+logger = logging.getLogger(__name__)
 
 _STATUS = {
     "validation": 400, 
@@ -56,9 +59,16 @@ def _iso(name: str):
 
 def api_decrator(tier: str):
     def decorator(fn):
-        fn = _log_call(fn)
+        @wraps(fn)
+        def log_operation(*args, **kwargs):
+            logger.info(
+                "API operation %s %s",
+                request.method,
+                request.endpoint or fn.__name__,
+            )
+            return fn(*args, **kwargs)
+
         if tier != "auth":
-            fn = jwt_required()(fn)
-        fn = rate_limit(tier)(fn)
-        return fn
+            log_operation = jwt_required()(log_operation)
+        return rate_limit(tier)(log_operation)
     return decorator

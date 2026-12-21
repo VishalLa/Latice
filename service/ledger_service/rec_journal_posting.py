@@ -17,7 +17,7 @@ from database import (
     JournalLineModel
 )
 
-from ..utils.helper import _log_call, _log_db_errors, _safe_float
+from ..utils.helper import _log_db_errors, _safe_float
 
 
 class RecJournalPosting:
@@ -47,7 +47,6 @@ class RecJournalPosting:
         return AccountGroup.SUNDRY_CREDITORS if dr_cr == "Cr" else AccountGroup.SUNDRY_DEBTORS
     
     
-    @_log_call
     @_log_db_errors("approving and posting journal entries")
     def approve_journal_entries(
         self,

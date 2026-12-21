@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 import secrets
 import uuid
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func
@@ -34,7 +33,7 @@ from ledger import (
     effective_status, four_eyes_error, next_status, snapshot_hash, statutory_due_dates, verify_chain,
 )
 
-from ..utils.helper import _fail, _to_date, _now, _jsonable
+from ..utils.helper import _fail, _to_date, _now, _jsonable, _log_db_errors
 
 _MAX_FIRMS_PER_USER = 20
 _FORBIDDEN = _fail("forbidden", "You do not have access to this client.")
@@ -254,6 +253,7 @@ class FirmService:
         }
         
     
+    @_log_db_errors("creating firm")
     def create_firm(
         self, 
         user_id: str, 
@@ -344,6 +344,7 @@ class FirmService:
         return self.db_manager.run(_op)
 
 
+    @_log_db_errors("updating firm")
     def update_firm(
         self,
         user_id: str,
@@ -418,6 +419,7 @@ class FirmService:
         return self.db_manager.run(_op)
 
 
+    @_log_db_errors("adding firm member")
     def add_member(
         self,
         user_id: str,
@@ -491,6 +493,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("changing firm member role")
     def change_role(
         self,
         user_id: str,
@@ -532,6 +535,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("removing firm member")
     def remove_member(
         self,
         user_id: str,
@@ -572,6 +576,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("creating firm client")
     def create_client(
         self,
         user_id: str,
@@ -714,6 +719,7 @@ class FirmService:
         return self.db_manager.run(_op)
 
 
+    @_log_db_errors("updating firm client")
     def update_client(
         self,
         user_id: str,
@@ -774,6 +780,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("assigning firm client")
     def assign_client(
         self,
         user_id: str,
@@ -825,6 +832,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("unassigning firm client")
     def unassign_client(
         self,
         user_id: str,
@@ -897,6 +905,7 @@ class FirmService:
         return self.db_manager.run(_op)
 
 
+    @_log_db_errors("recording firm scope audit")
     def record_scope_audit(
         self,
         actor_user_id: str,
@@ -927,6 +936,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("submitting accounting period for review")
     def submit_for_review(
         self,
         actor_user_id: str,
@@ -1022,6 +1032,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("reviewing accounting period")
     def review(
         self,
         actor_user_id: str,
@@ -1106,6 +1117,7 @@ class FirmService:
         return self._run(_op)
 
 
+    @_log_db_errors("reopening accounting period")
     def reopen(
         self,
         actor_user_id: str,

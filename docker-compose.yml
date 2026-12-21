@@ -115,7 +115,7 @@ services:
     <<: *worker
     build:
       context: .
-      dockerfile: entry_point/ledger_handler/Dockerfile
+      dockerfile: entry_point/Dockerfile
     image: latice-entry:${TAG:-latest}
     command:
       - celery

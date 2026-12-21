@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 import sys
 
-from entry_point.ocr.bills._ocr import get_ocr
-from entry_point.ocr.ledger._ocr import get_ledger_ocr
+from .ocr.bills._ocr import get_ocr
+from .ocr.ledger._ocr import get_ledger_ocr
 
 
 def main() -> None:

@@ -59,14 +59,15 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_NAME: ${OLLAMA_NAME:-gemma3:4b}
-    command: >-
-      until ollama list >/dev/null 2>&1; do sleep 2; done;
-      if ollama list | awk 'NR > 1 {print $1}' | grep -Fxq -- "$$OLLAMA_NAME"; then
-        echo "Ollama model '$$OLLAMA_NAME' is already available.";
-      else
-        echo "Pulling Ollama model '$$OLLAMA_NAME'...";
-        ollama pull "$$OLLAMA_NAME";
-      fi
+    command:
+      - >-
+        until ollama list >/dev/null 2>&1; do sleep 2; done;
+        if ollama list | awk 'NR > 1 {print $1}' | grep -Fxq -- "$$OLLAMA_NAME"; then
+          echo "Ollama model '$$OLLAMA_NAME' is already available.";
+        else
+          echo "Pulling Ollama model '$$OLLAMA_NAME'...";
+          ollama pull "$$OLLAMA_NAME";
+        fi
     volumes: [ollama_storage:/root/.ollama]
     networks: [backend_network]
     depends_on:

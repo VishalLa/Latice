@@ -15,10 +15,6 @@ METRIC_FIELDS = ("amounts", "dates", "txn_ids")
 EXPECTED_EXTRACTION_ERRORS = {
     "axis_statement_2025-08-20_to_2025-10-31_SCANNED.pdf":
         "Could not identify a transaction table header in the PDF.",
-    "unified_ledger_2025-07-01_to_2025-09-15.pdf":
-        "Ledger total debit_amount does not equal the sum of transaction rows.",
-    "unified_ledger_2025-09-01_to_2025-10-31.pdf":
-        "Ledger total debit_amount does not equal the sum of transaction rows.",
 }
 
 

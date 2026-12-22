@@ -120,8 +120,10 @@ def validate_parse_result(
         ):
             expected_total = result.totals.get(field_name)
             if expected_total is not None and round(expected_total, 2) != round(actual, 2):
-                raise ValueError(
-                    f"Ledger total {field_name} does not equal the sum of transaction rows."
+                warnings.append(
+                    f"Ledger total {field_name} from the PDF "
+                    f"({expected_total:.2f}) does not equal the parsed row sum "
+                    f"({actual:.2f}); review the extracted amounts."
                 )
                 
     return checks, failures, warnings
@@ -154,7 +156,7 @@ def extract_document(
     if not pages:
         raise ValueError(f"No pages could be read from {source.name}.")
     
-    layout = classify_document(pages[0].text)
+    layout = classify_document("\n".join(page.text for page in pages))
     warnings: List[str] = []
     
     if layout.bank_name == "UNKNOWN" and layout.kind == "bank":

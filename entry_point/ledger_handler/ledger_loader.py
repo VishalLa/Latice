@@ -410,8 +410,9 @@ def load_ledger(
             )
             if document.layout.kind != "ledger":
                 raise ValueError(
-                    f"PDF {Path(filepath).name!r} was classified as "
-                    f"{document.layout.kind!r}, not a ledger."
+                    f"PDF {Path(filepath).name!r} could not be identified as a "
+                    "supported ledger layout. Check that the PDF is readable and "
+                    "contains the ledger table headers."
                 )
             loaded = load_processed_document(document)
 

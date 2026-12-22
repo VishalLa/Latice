@@ -80,17 +80,30 @@ def classify_document(
     first_page_text: str
 ) -> DocumentLayout:
     text = first_page_text or ""
-    if _has_fuzzy_phrase(text, "UNIFIED GENERAL LEDGER", 0.76):
-        if (
-            _has_fuzzy_phrase(text, "Txn ID", 0.68)
-            or _has_fuzzy_phrase(text, "Bank Balance", 0.72)
-        ):
-            return DocumentLayout(
-                kind="ledger",
-                bank_name="UNKNOWN",
-                ledger_type=LEDGER_TYPE_REGISTRY["unified_general_ledger"],
-                parser_name="unified_general_ledger",
-            )
+    has_ledger_title = _has_fuzzy_phrase(text, "UNIFIED GENERAL LEDGER", 0.76)
+    has_ledger_table = all(
+        _has_fuzzy_phrase(text, signal, threshold)
+        for signal, threshold in (
+            ("Date", 0.72),
+            ("Account Name", 0.72),
+            ("Debit", 0.72),
+            ("Credit", 0.72),
+        )
+    ) and (
+        _has_fuzzy_phrase(text, "Txn ID", 0.68)
+        or _has_fuzzy_phrase(text, "Bank Balance", 0.72)
+    )
+    has_ledger_marker = (
+        _has_fuzzy_phrase(text, "Txn ID", 0.68)
+        or _has_fuzzy_phrase(text, "Bank Balance", 0.72)
+    )
+    if (has_ledger_title and has_ledger_marker) or has_ledger_table:
+        return DocumentLayout(
+            kind="ledger",
+            bank_name="UNKNOWN",
+            ledger_type=LEDGER_TYPE_REGISTRY["unified_general_ledger"],
+            parser_name="unified_general_ledger",
+        )
 
     detection_rules: List[Tuple[str, List[str]]] = [
         ("HDFC_V1", ["HDFC BANK", "Withdrawal Amt.", "Deposit Amt."]),

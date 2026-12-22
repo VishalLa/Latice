@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from service import scan_session
+from app.shared.settings import Settings
+from app import scan_session
 
 
 class FakeRedis:
@@ -57,22 +58,29 @@ class FakeRedis:
 
 
 @pytest.fixture
-def fake_redis(monkeypatch):
+def fake_redis(monkeypatch, tmp_path):
     client = FakeRedis()
+    settings = Settings(
+        REDIS_URL="redis://127.0.0.1:6379/0",
+        STORAGE_DIR=str(tmp_path),
+        BILL_SCAN_SESSION_TTL_SECONDS=30 * 60,
+        BILL_SCAN_SESSION_KEY_PREFIX="test:bill_scan:",
+    )
+    monkeypatch.setattr(scan_session, "get_settings", lambda: settings)
     monkeypatch.setattr(scan_session, "_redis_client", lambda: client)
     return client
 
 
-def test_create_stores_token_hash_with_fixed_30_second_ttl(fake_redis):
+def test_create_stores_token_hash_with_fixed_30_minute_ttl(fake_redis):
     session_id, token = scan_session.create(
         owner_ctx={"user_id": "user-1", "client_id": None},
         direction="input",
         business_profile_id="profile-1",
     )
 
-    key = f"{scan_session._KEY_PREFIX}{session_id}"
+    key = f"test:bill_scan:{session_id}"
     stored = json.loads(fake_redis.get(key))
-    assert fake_redis.ttl(key) == 30
+    assert fake_redis.ttl(key) == 30 * 60
     assert token not in stored.values()
     assert stored["token_hash"] != token
     assert stored["direction"] == "input"
@@ -91,23 +99,23 @@ def test_verify_requires_correct_token_and_does_not_extend_ttl(fake_redis):
         direction="output",
         business_profile_id=None,
     )
-    key = f"{scan_session._KEY_PREFIX}{session_id}"
+    key = f"test:bill_scan:{session_id}"
     fake_redis.now += 12
 
     assert scan_session.verify(session_id, "incorrect-token") is None
     verified = scan_session.verify(session_id, token)
     assert verified["owner_ctx"] == {"user_id": "user-1"}
     assert "token_hash" not in verified
-    assert fake_redis.ttl(key) == 18
+    assert fake_redis.ttl(key) == 30 * 60 - 12
 
 
-def test_session_expires_after_30_seconds(fake_redis):
+def test_session_expires_after_30_minutes(fake_redis):
     session_id, token = scan_session.create(
         owner_ctx={"user_id": "user-1"},
         direction="input",
         business_profile_id=None,
     )
-    fake_redis.now += scan_session.SCAN_SESSION_TTL_SECONDS
+    fake_redis.now += 30 * 60
 
     assert scan_session.load(session_id) is None
     assert scan_session.verify(session_id, token) is None
@@ -131,12 +139,12 @@ def test_upload_claim_is_one_time_and_keeps_original_expiry(fake_redis):
         direction="input",
         business_profile_id=None,
     )
-    key = f"{scan_session._KEY_PREFIX}{session_id}"
+    key = f"test:bill_scan:{session_id}"
     fake_redis.now += 12
 
     claimed = scan_session.claim_upload(session_id, token)
     assert claimed["status"] == "processing"
-    assert fake_redis.ttl(key) == 18
+    assert fake_redis.ttl(key) == 30 * 60 - 12
     assert scan_session.claim_upload(session_id, token) is None
 
     assert scan_session.finish_upload(
@@ -145,7 +153,7 @@ def test_upload_claim_is_one_time_and_keeps_original_expiry(fake_redis):
         result={"accepted": [{"bill_id": "bill-1"}], "rejected": []},
     )
     assert scan_session.load(session_id)["status"] == "uploaded"
-    assert fake_redis.ttl(key) == 18
+    assert fake_redis.ttl(key) == 30 * 60 - 12
     assert scan_session.claim_upload(session_id, token) is None
 
 

@@ -37,6 +37,8 @@ def _default_ollama_url() -> str:
 class Settings(BaseSettings):
     REDIS_URL: str
     STORAGE_DIR: str = Field(default_factory=_default_storage_dir)
+    BILL_SCAN_SESSION_TTL_SECONDS: int = 30 * 60
+    BILL_SCAN_SESSION_KEY_PREFIX: str = "lattic:bill_scan:session:"
 
     OLLAMA_NAME: str = "gemma3:4b"
     OLLAMA_URL: str = Field(default_factory=_default_ollama_url)

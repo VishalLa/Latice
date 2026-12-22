@@ -12,9 +12,6 @@ import redis
 
 from app.shared.settings import get_settings
 
-SCAN_SESSION_TTL_SECONDS = 30
-_KEY_PREFIX = "lattic:bill_scan:session:"
-
 _CLAIM_SCRIPT = """
 local raw = redis.call('GET', KEYS[1])
 if not raw then
@@ -61,7 +58,7 @@ def _redis_client() -> redis.Redis:
 
 
 def _session_key(session_id: str) -> str:
-    return f"{_KEY_PREFIX}{session_id}"
+    return f"{get_settings().BILL_SCAN_SESSION_KEY_PREFIX}{session_id}"
 
 
 def _token_hash(token: str) -> str:
@@ -85,6 +82,7 @@ def create(
     if not isinstance(owner_ctx, Mapping) or not owner_ctx:
         raise ValueError("owner_ctx must be a non-empty mapping")
 
+    settings = get_settings()
     session_id = secrets.token_urlsafe(16)
     token = secrets.token_urlsafe(32)
     session = {
@@ -97,7 +95,7 @@ def create(
     _redis_client().set(
         _session_key(session_id),
         json.dumps(session),
-        ex=SCAN_SESSION_TTL_SECONDS,
+        ex=settings.BILL_SCAN_SESSION_TTL_SECONDS,
     )
     return session_id, token
 

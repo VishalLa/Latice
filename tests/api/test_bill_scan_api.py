@@ -21,6 +21,7 @@ def api(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
 
     from app.shared.settings import get_settings, rate_limit_settings
+    from app import scan_session
     import app.shared.storage as storage
 
     get_settings.cache_clear()
@@ -30,7 +31,6 @@ def api(tmp_path, monkeypatch):
     from app import create_app
     from api.v1 import bill_scan_api
     from flask_jwt_extended import create_access_token
-    from service import scan_session
 
     state = {}
     resolved = []
@@ -143,7 +143,7 @@ def test_scan_session_creation_upload_status_and_revocation(api):
 
     assert response.status_code == 201
     payload = response.get_json()
-    assert payload["expires_in_seconds"] == 30
+    assert payload["expires_in_seconds"] == 30 * 60
     assert payload["mobile_path"].endswith("#token=one-time-secret")
     assert api.resolved == [{
         "user_id": "owner-1",

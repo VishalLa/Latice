@@ -10,7 +10,8 @@ import redis
 from flask import Blueprint, current_app, jsonify, request
 
 from app.rate_limit import rate_limit
-from service import scan_session
+from app import scan_session
+from app.shared.settings import get_settings
 from service.client import ServiceClient
 from service.pipeline.bill.scan_pipeline import (
     MAX_SCAN_FILES,
@@ -139,7 +140,7 @@ def create_scan_session():
         "session_id": session_id,
         "direction": direction,
         "business_profile_id": business["business_profile_id"],
-        "expires_in_seconds": scan_session.SCAN_SESSION_TTL_SECONDS,
+        "expires_in_seconds": get_settings().BILL_SCAN_SESSION_TTL_SECONDS,
         "mobile_path": f"/bills/scan/{session_id}#token={token}",
         "upload_url": f"/api/bill-scan/sessions/{session_id}/bills",
         "status_url": f"/api/bill-scan/sessions/{session_id}",

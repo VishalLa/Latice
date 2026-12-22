@@ -36,10 +36,6 @@ def _services() -> Tuple[None, ServiceClient, ServiceClient]:
 
 
 def _allowed(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in {"csv", "xlsx"}
-
-
-def _allowed_ledger(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in {"csv", "xlsx", "pdf"}
 
 
@@ -114,7 +110,7 @@ def start_reconciliation():
             "error": "ledger_file and bank_file are required"
         }), 400
         
-    if not _allowed_ledger(ledger_file.filename) or not _allowed(bank_file.filename):
+    if not _allowed(ledger_file.filename) or not _allowed(bank_file.filename):
         return jsonify({
             "ok": False, 
             "error": "Ledger files must be CSV, XLSX, or PDF; bank statements must be CSV or XLSX"

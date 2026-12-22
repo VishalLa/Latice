@@ -57,7 +57,7 @@ def validate_parse_result(
     """Validate running balances and repair a clearly swapped debit/credit pair."""
     warnings: List[str] = []
     opening = result.metadata.get("opening_balance")
-    previous_balance = float(opening) if opening is not None else None
+    previous_balances: Dict[Tuple[str, str], Optional[float]] = {}
     checks = failures = 0
     balance_key = "balance" if is_ledger else (
         "Closing Balance" if "Closing Balance" in result.headers else "Balance"
@@ -77,13 +77,20 @@ def validate_parse_result(
             balance = None
         
         debit, credit = _transaction_values(row, is_ledger)
+        key = (
+            str(row.get("bank_name", "")).strip().casefold(),
+            str(row.get("account_number", "")).strip(),
+        ) if is_ledger else ("", "")
+        previous_balance = previous_balances.get(
+            key, float(opening) if opening is not None else None
+        )
         if balance is None:
             if previous_balance is not None:
-                previous_balance += credit - debit
+                previous_balances[key] = previous_balance + credit - debit
             continue
         
         if previous_balance is None:
-            previous_balance = balance
+            previous_balances[key] = balance
             continue
 
         expected = previous_balance + credit - debit
@@ -108,7 +115,7 @@ def validate_parse_result(
                 if index < len(row_warnings):
                     row_warnings[index].append(message)
         
-        previous_balance = balance
+        previous_balances[key] = balance
 
     if result.totals is not None:
         debit_sum = sum(_transaction_values(row, is_ledger)[0] for row in result.rows)
@@ -123,7 +130,7 @@ def validate_parse_result(
                 warnings.append(
                     f"Ledger total {field_name} from the PDF "
                     f"({expected_total:.2f}) does not equal the parsed row sum "
-                    f"({actual:.2f}); review the extracted amounts."
+                    f"({actual:.2f}); expected {expected_total:.2f}, parsed {actual:.2f}."
                 )
                 
     return checks, failures, warnings

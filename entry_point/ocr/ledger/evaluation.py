@@ -15,8 +15,7 @@ _ALIASES = {
     "amount": ("amount", "transaction amount"),
     "dates": ("transaction_date", "transaction date", "tran date", "date"),
     "txn_ids": (
-        "txn_id", "txn id", "transaction id", "chq no", "chq./ref.no.",
-        "reference_id", "reference id", "ref no", "ref",
+        "reference_id", "reference id", "ref no", "ref", "chq no", "chq./ref.no.",
     ),
 }
 
@@ -56,7 +55,7 @@ def _canonical(
             return text
         
     if field == "dates":
-        for fmt in ("%Y-%m-%d", "%d/%m/%y", "%d/%m/%Y", "%d-%m-%Y"):
+        for fmt in ("%Y-%m-%d", "%d/%m/%y", "%d/%m/%Y", "%d-%m-%Y", "%d-%b-%Y", "%d %b %Y"):
             try:
                 return datetime.strptime(text, fmt).date().isoformat()
             except ValueError:
@@ -157,6 +156,12 @@ def _align_rows(
 ) -> List[Tuple[Optional[Dict[str, str]], Optional[Dict[str, str]]]]:
     predicted_ref = _column(predicted_headers, _ALIASES["txn_ids"])
     truth_ref = _column(truth_headers, _ALIASES["txn_ids"])
+    predicted_date = _column(predicted_headers, _ALIASES["dates"])
+    truth_date = _column(truth_headers, _ALIASES["dates"])
+    predicted_bank = _column(predicted_headers, ("bank_name", "bank"))
+    truth_bank = _column(truth_headers, ("bank", "bank_name"))
+    predicted_account = _column(predicted_headers, ("account_number", "account no", "account"))
+    truth_account = _column(truth_headers, ("account", "account_number", "account no"))
     truth_by_ref: Dict[str, List[int]] = {}
 
     if predicted_ref and truth_ref:
@@ -177,13 +182,24 @@ def _align_rows(
         )
         
         candidates = truth_by_ref.get(reference, []) if reference else []
-        match = next(
-            (
-                index 
-                for index in candidates 
-                if index not in paired_truth
-            ), None
-        )
+        available = [index for index in candidates if index not in paired_truth]
+
+        def context_score(index: int) -> int:
+            expected = truth_rows[index]
+            score = 0
+            for left, right, field in (
+                (predicted_date, truth_date, "dates"),
+                (predicted_bank, truth_bank, "text"),
+                (predicted_account, truth_account, "text"),
+            ):
+                if left and right:
+                    actual_value = row.get(left, "")
+                    expected_value = expected.get(right, "")
+                    if _canonical(field, actual_value) == _canonical(field, expected_value):
+                        score += 1
+            return score
+
+        match = max(available, key=context_score) if available else None
         
         if match is None:
             unpaired_prediction.append(prediction_index)
@@ -197,9 +213,23 @@ def _align_rows(
         if index not in paired_truth
     ]
     
-    for prediction_index, truth_index in zip(unpaired_prediction, unpaired_truth):
-        pair_by_prediction[prediction_index] = truth_index
-        paired_truth.add(truth_index)
+    for prediction_index in unpaired_prediction:
+        predicted_row = predicted_rows[prediction_index]
+        if unpaired_truth:
+            best_truth = max(
+                unpaired_truth,
+                key=lambda index: sum(
+                    bool(left and right and _canonical(field, predicted_row.get(left, "")) == _canonical(field, truth_rows[index].get(right, "")))
+                    for left, right, field in (
+                        (predicted_date, truth_date, "dates"),
+                        (predicted_bank, truth_bank, "text"),
+                        (predicted_account, truth_account, "text"),
+                    )
+                ),
+            )
+            pair_by_prediction[prediction_index] = best_truth
+            paired_truth.add(best_truth)
+            unpaired_truth.remove(best_truth)
         
     pairs = [
         (

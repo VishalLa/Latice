@@ -26,30 +26,29 @@ LEDGER_HEADERS = [
 ]
 _HEADER_ALIASES = {
     "date": ("date", "tran date", "transaction date", "transction date", "txn date"),
+    "bank": ("bank", "bank name"),
+    "account_number": ("account number", "account no", "account no."),
+    "holder": ("holder", "account holder"),
     "value_date": ("value dt", "value date"),
     "narration": (
         "narration", "particulars", "description", "account name", "ledger name",
         "transaction particulars", "transaction remarks",
     ),
-    "txn_id": (
-        "chq ref no", "chq no", "cheque no", "txn id", "transaction id",
-        "cheque number", "reference id", "ref no", "reference no", "voucher no",
-        "chq ref number",
-        "ref no cheque no",
-    ),
+    "txn_id": ("txn id", "transaction id"),
+    "reference_id": ("ref no", "reference no", "reference id", "chq ref no", "chq no"),
+    "category": ("category", "transaction category"),
     "debit": (
         "withdrawal amt", "withdrawal", "debit", "debit amount", "dr",
-        "withdrawal amount inr", "debited amount",
+        "withdrawal amount inr", "debited amount", "debit dr",
     ),
     "credit": (
         "deposit amt", "deposit", "credit", "credit amount", "cr",
-        "deposit amount inr", "credited amount",
+        "deposit amount inr", "credited amount", "credit cr",
     ),
     "amount": ("amount", "transaction amount"),
     "type": ("type", "dr cr", "transaction type"),
     "balance": ("closing balance", "bank balance", "balance", "balance inr"),
     "branch": ("init br", "branch"),
-    "account_number": ("account number", "account no", "account_number", "account no."),
 }
 _FOOTER_RE = re.compile(
     r"\b(opening balance|closing balance|total\b|grand total|"
@@ -124,7 +123,12 @@ def _find_header_anchors(
                     candidates.append((width, start, center))
                     
         if candidates:
-            _, _, anchors[field_name] = max(candidates)
+            # A standalone "Bank" also occurs in the final "Bank Balance"
+            # heading. Prefer the first physical Bank column in that case.
+            if field_name == "bank":
+                anchors[field_name] = min(candidates, key=lambda item: (-item[0], item[1]))[2]
+            else:
+                _, _, anchors[field_name] = max(candidates)
             
     return anchors
 
@@ -160,7 +164,7 @@ def _row_cells(
 ) -> Dict[str, str]:
     ordered = sorted((x, field) for field, x in anchors.items())
     boundaries = [
-        (ordered[index][0] + ordered[index + 1][0]) / 2
+        ordered[index][0] + (ordered[index + 1][0] - ordered[index][0]) * 0.80
         for index in range(len(ordered) - 1)
     ]
     
@@ -186,6 +190,11 @@ def _correct_numeric(
     field_name: str, 
     warnings: List[str]
 ) -> str:
+    # OCR substitutions are safe only after geometric cell assignment, and only
+    # for tokens whose complete content is numeric punctuation/currency.
+    numeric_shape = re.fullmatch(r"[0-9OoIlIS,.$₹()\-\s]+", value) is not None
+    if not numeric_shape or not re.search(r"[0-9OoIlIS]", value):
+        return value
     corrected = value.translate(_NUMERIC_OCR_MAP)
     if corrected != value:
         warnings.append(
@@ -446,18 +455,21 @@ class UnifiedGeneralLedgerParser(LayoutParser):
             ledger_id = cells.get("txn_id", "").strip() or (
                 f"{source_path.stem}-{row.page_number}-{row_number}"
             )
+            bank = cells.get("bank", "").strip()
+            account_number = cells.get("account_number", "").strip()
+            holder = cells.get("holder", "").strip()
             record = {
                 "ledger_id": ledger_id,
                 "transaction_date": transaction_date,
                 "account_name": account_name,
-                "account_number": metadata.get("account_number") or "",
+                "account_number": account_number or metadata.get("account_number") or "",
                 "debit_amount": _format_money(debit),
                 "credit_amount": _format_money(credit),
-                "reference_id": cells.get("txn_id", "").strip(),
+                "reference_id": cells.get("reference_id", "").strip(),
                 "ledger_type": layout.ledger_type or "unified_general_ledger",
-                "bank_name": bank_name,
-                "holder": metadata.get("holder") or "",
-                "category": layout.ledger_type or "unified_general_ledger",
+                "bank_name": bank or bank_name,
+                "holder": holder or metadata.get("holder") or "",
+                "category": cells.get("category", "").strip(),
             }
             
             output.append(record)

@@ -8,3 +8,4 @@ storage
 *.drawio
 tests
 .pytest_cache
+scripts

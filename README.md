@@ -1,4 +1,4 @@
-# FinSync
+# FinSync — Bank reconciliation and bookkeeping workflows in one platform
 
 > **Architecture showcase:** The source code for this project is maintained privately. This README describes the product, system design, and API capabilities.
 

@@ -17,7 +17,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from .base import Base, _uuid
+from ..base import Base, _uuid
 
 class FiscalPeriod(Base):
 

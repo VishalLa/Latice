@@ -3,11 +3,11 @@ from __future__ import annotations
 from .base import Base, _uuid
 from .session import DatabaseManager
 
-from .user import User, UserRole, UserStatus, UserType
+from .tables.user import User, UserRole, UserStatus, UserType
 
-from .auth_model import RevokedTokenModel
+from .tables.auth_model import RevokedTokenModel
 
-from .bank_rec_model import (
+from .tables.bank_rec_model import (
     LedgerSource,
     LedgerFormatModel,
     BankStatementModel,
@@ -18,7 +18,7 @@ from .bank_rec_model import (
     AuditInvestigationItemModel,
 )
 
-from .ledger_tax_models import (
+from .tables.ledger_tax_models import (
     BillModel,
     JournalEntryModel,
     JournalLineModel,
@@ -27,9 +27,9 @@ from .ledger_tax_models import (
     GSTR1RecordModel,
 )
 
-from .business_profile_model import BusinessProfileModel
-from .itc_payment_models import BillPaymentModel, ItcEventModel, ItcPeriodModel
-from .firm_models import (
+from .tables.business_profile_model import BusinessProfileModel
+from .tables.itc_payment_models import BillPaymentModel, ItcEventModel, ItcPeriodModel
+from .tables.firm_models import (
     ApprovalModel, 
     AuditLogModel, 
     ClientAccessModel, 
@@ -38,7 +38,7 @@ from .firm_models import (
     FirmModel,
 )
 
-from .period_model import (
+from .tables.period_model import (
     FiscalPeriod,
     PeriodAccountBalance,
     PeriodGSTPosition,

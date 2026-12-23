@@ -11,14 +11,16 @@ from sqlalchemy import (
     Enum as SAEnum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from .base import Base, _uuid
+from ..base import Base, _uuid
 if TYPE_CHECKING:
     from .user import User
 
@@ -67,38 +69,6 @@ class LedgerFormatModel(Base):
     run: Mapped[Optional["ReconciliationRunModel"]] = relationship(back_populates="ledger_format_entries")
     match_results: Mapped[List["MatchResultModel"]] = relationship(back_populates="ledger_format")
 
-    @property
-    def is_credit(self) -> bool:
-        return self.credit_amount > 0.0 and self.debit_amount == 0.0
-
-    @property
-    def is_debit(self) -> bool:
-        return self.debit_amount > 0.0 and self.credit_amount == 0.0
-
-    @property
-    def is_auto(self) -> bool:
-        return self.source == LedgerSource.AUTO
-
-    @property
-    def is_manual(self) -> bool:
-        return self.source == LedgerSource.MANUAL
-
-    def to_dict(self) -> dict:
-        return {
-            "ledger_id": self.ledger_id,
-            "source": self.source.value,
-            "account_name": self.account_name,
-            "account_number": self.account_number,
-            "transaction_date": self.transaction_date.isoformat() if self.transaction_date else None,
-            "transaction_date_raw": self.transaction_date_raw,
-            "debit_amount": self.debit_amount,
-            "credit_amount": self.credit_amount,
-            "reference_id": self.reference_id,
-            "voucher_type": self.voucher_type,
-            "vendor_name": self.vendor_name,
-            "journal_entry_id": self.journal_entry_id,
-            "parse_warnings": self.parse_warnings,
-        }
 
 class BankStatementModel(Base):
 
@@ -226,11 +196,31 @@ class MatchPatternModel(Base):
 
     __tablename__ = "match_pattern"
     __table_args__ = (
-        UniqueConstraint("pattern_key", name="uq_match_pattern_key"),
+        Index(
+            "uq_match_pattern_user_business_profile_key",
+            "user_id",
+            "business_profile_id",
+            "pattern_key",
+            unique=True,
+            postgresql_where=text("business_profile_id IS NOT NULL"),
+            sqlite_where=text("business_profile_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_match_pattern_user_unscoped_key",
+            "user_id",
+            "pattern_key",
+            unique=True,
+            postgresql_where=text("business_profile_id IS NULL"),
+            sqlite_where=text("business_profile_id IS NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
+    user_id: Mapped[Optional[str]] = mapped_column(ForeignKey("user.id"))
+    business_profile_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("business_profile.id")
+    )
     pattern_key: Mapped[str] = mapped_column(String(512), nullable=False)
 
     ledger_signature: Mapped[str] = mapped_column(String(255), nullable=False)

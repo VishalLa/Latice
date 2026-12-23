@@ -103,7 +103,7 @@ def stack(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     try:
         from database import DatabaseManager
-        from database.user import User
+        from Backend.database.tables.user import User
         from service.firm_service.profile_service import ProfileService
     except ImportError as exc:
         pytest.skip(f"service layer not importable here: {exc}")

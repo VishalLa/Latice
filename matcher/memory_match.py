@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Protocol, Tuple, Set
+from typing import Callable, Dict, List, Optional, Protocol, Tuple, Set
+
+from sqlalchemy.orm import Session
 
 from schema import RecognizedPattern
 
@@ -99,13 +101,19 @@ class InMemoryBackend:
 
 class SQLAlchemyBackend:
 
-    from sqlalchemy.orm import Session
     def __init__(
         self, 
-        session_factory: Session, 
-        model_cls=None
+        session_factory: Callable[[], Session],
+        user_id: str,
+        model_cls=None,
+        *,
+        business_profile_id: Optional[str] = None,
     ) -> None:
+        if not user_id:
+            raise ValueError("user_id is required for SQLAlchemy pattern storage")
         self._session_factory = session_factory
+        self._user_id = user_id
+        self._business_profile_id = business_profile_id
         self._model_cls = model_cls
 
     def _get_model_cls(self):
@@ -119,7 +127,10 @@ class SQLAlchemyBackend:
         model_cls = self._get_model_cls()
         session = self._session_factory()
         try:
-            rows = session.query(model_cls).all()
+            rows = session.query(model_cls).filter(
+                model_cls.user_id == self._user_id,
+                model_cls.business_profile_id == self._business_profile_id,
+            ).all()
             return {row.pattern_key: row.to_dict() for row in rows}
         finally:
             session.close()
@@ -131,12 +142,13 @@ class SQLAlchemyBackend:
         try:
             existing = {
                 row.pattern_key: row
-                for row in session.query(model_cls).all()
+                for row in session.query(model_cls).filter(
+                    model_cls.user_id == self._user_id,
+                    model_cls.business_profile_id == self._business_profile_id,
+                ).all()
             }
-            seen_keys = set()
 
             for key, d in data.items():
-                seen_keys.add(key)
                 row = existing.get(key)
                 if row is not None:
                     row.ledger_signature = d.get("ledger_signature", "")
@@ -146,6 +158,8 @@ class SQLAlchemyBackend:
                     row.times_seen       = int(d.get("times_seen", 1))
                 else:
                     session.add(model_cls(
+                        user_id=self._user_id,
+                        business_profile_id=self._business_profile_id,
                         pattern_key=key,
                         ledger_signature=d.get("ledger_signature", ""),
                         bank_signature=d.get("bank_signature", ""),
@@ -153,10 +167,6 @@ class SQLAlchemyBackend:
                         adjustment_type=d.get("adjustment_type"),
                         times_seen=int(d.get("times_seen", 1)),
                     ))
-
-            for key, row in existing.items():
-                if key not in seen_keys:
-                    session.delete(row)
 
             session.commit()
         except Exception:

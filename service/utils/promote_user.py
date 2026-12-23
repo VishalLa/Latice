@@ -6,7 +6,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from database.session import DatabaseManager
-from database.user import User, UserRole
+from Backend.database.tables.user import User, UserRole
 from .._base import Base
 
 

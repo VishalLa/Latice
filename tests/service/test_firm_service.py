@@ -15,7 +15,7 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     try:
         from database import DatabaseManager
-        from database.user import User
+        from Backend.database.tables.user import User
         from service.firm_service.firm_service import FirmService
     except ImportError as exc:
         pytest.skip(f"service layer not importable here: {exc}")
@@ -96,7 +96,7 @@ class TestFirmsAndMembers:
 
 class TestClients:
     def test_the_workspace_cannot_be_logged_into(self, env):
-        from database.user import User, UserStatus
+        from Backend.database.tables.user import User, UserStatus
         row = env.db.run(lambda s: (lambda u: (u.email, u.status, u.phone_no, u.password_hash))(s.get(User, env.client)))
         assert row[0] is None and row[1] == UserStatus.INACTIVE and row[2].startswith("C")
         assert row[3].startswith("!")                                    

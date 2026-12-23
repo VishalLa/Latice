@@ -456,7 +456,7 @@ class TestPersistenceChain:
             monkeypatch.setenv(name, value)
         try:
             from database import DatabaseManager
-            from database.user import User
+            from Backend.database.tables.user import User
             from service.generate_reports import GenerateReports
             from service.ledger_service.store_ledger_data import PushLedgerData
         except ImportError as exc:                       # optional service dependencies not installed

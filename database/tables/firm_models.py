@@ -8,7 +8,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, _uuid
+from ..base import Base, _uuid
 
 class FirmModel(Base):
 

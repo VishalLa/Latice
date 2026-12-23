@@ -21,7 +21,7 @@ def env(tmp_path, monkeypatch):
         from api import _scope
         from api.v1 import bank_rec_api, bills_api, itc_api, pipeline_api, report_api
         from database import DatabaseManager
-        from database.user import User
+        from Backend.database.tables.user import User
         from flask_jwt_extended import create_access_token
         from service.firm_service.firm_service import FirmService
         from service.ledger_service.itc_service import ItcLedgerService

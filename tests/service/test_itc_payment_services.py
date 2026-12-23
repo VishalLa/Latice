@@ -19,7 +19,7 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     try:
         from database import BankStatementModel, BillModel, DatabaseManager, ReconciliationRunModel, TDSEntryModel
-        from database.user import User
+        from Backend.database.tables.user import User
         from service.ledger_service.itc_service import ItcLedgerService
         from service.ledger_service.store_ledger_data import PushLedgerData
         from service.payment_service import PaymentService

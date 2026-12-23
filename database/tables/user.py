@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.shared.utils.security import hash_password, verify_password
 
-from .base import Base, _uuid
+from ..base import Base, _uuid
 if TYPE_CHECKING:
     from .business_profile_model import BusinessProfileModel
     from .bank_rec_model import ReconciliationRunModel

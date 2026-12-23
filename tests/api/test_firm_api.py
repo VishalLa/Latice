@@ -28,7 +28,7 @@ def api(tmp_path, monkeypatch):
     limiter.reset()
     try:
         from database import DatabaseManager
-        from database.user import User
+        from Backend.database.tables.user import User
         from service.firm_service.firm_service import FirmService
         from service.ledger_service.itc_service import ItcLedgerService
         from service.payment_service import PaymentService

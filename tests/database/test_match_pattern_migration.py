@@ -4,7 +4,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from database import BusinessProfileModel, DatabaseManager, User
-from matcher.memory_match import SQLAlchemyBackend
+from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
 
 
 def test_match_patterns_are_user_and_profile_scoped(tmp_path) -> None:

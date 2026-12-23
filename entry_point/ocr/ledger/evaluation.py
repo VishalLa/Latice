@@ -15,7 +15,9 @@ _ALIASES = {
     "amount": ("amount", "transaction amount"),
     "dates": ("transaction_date", "transaction date", "tran date", "date"),
     "txn_ids": (
-        "reference_id", "reference id", "ref no", "ref", "chq no", "chq./ref.no.",
+        "reference_id", "reference id", "reference", "reference no", "reference number",
+        "txn_id", "txn id", "transaction id", "ref no", "ref", "chq no",
+        "cheque number", "cheque no", "chq./ref.no.",
     ),
 }
 

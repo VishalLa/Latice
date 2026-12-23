@@ -136,6 +136,7 @@ class FullRun:
             bank_path=bank_path,
             ledger_data=ledger_data,
             user_id=user_id,
+            business_profile_id=business_profile_id,
         )
         
         reconciliation["bills"] = bill_results

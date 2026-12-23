@@ -34,7 +34,9 @@ _HEADER_ALIASES = {
         "narration", "particulars", "description", "account name", "ledger name",
         "transaction particulars", "transaction remarks",
     ),
-    "txn_id": ("txn id", "transaction id"),
+    "txn_id": (
+        "txn id", "transaction id", "cheque number", "cheque no", "chq ref number",
+    ),
     "reference_id": ("ref no", "reference no", "reference id", "chq ref no", "chq no"),
     "category": ("category", "transaction category"),
     "debit": (

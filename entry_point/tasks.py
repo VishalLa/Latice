@@ -216,6 +216,7 @@ def persist_extracted_inputs(
                 "ledger_source": ledger_result.get("source"),
                 "bank_name": bank_result.get("bank_name") or message.options.get("bank_name"),
                 "enable_ai_matching": message.options.get("enable_ai_matching", True),
+                "business_profile_id": message.options.get("business_profile_id"),
                 "template_version": bank_result.get("template_version"),
                 "warnings": ledger_result.get("warnings", [])
                 + bank_result.get("warnings", []),

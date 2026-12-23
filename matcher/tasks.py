@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from matcher import reconcile
+from functools import lru_cache
+
+from matcher import MatchMemory, reconcile
+from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
 from schema import BankStatement, LedgerFormat
 
 from app.shared.message import (
@@ -16,6 +19,17 @@ from app.shared.storage import read_json, run_ref, write_json
 from app.shared.utils.failure import reject_message, retry_stage
 
 from .celery_app import celery_app
+
+
+@lru_cache(maxsize=1)
+def _memory_db_manager():
+    from database import DatabaseManager
+
+    settings = get_settings()
+    db_url = settings.SQLALCHEMY_SYNC_DATABASE_URI or settings.DATABASE_URL
+    if not db_url:
+        raise ValueError("Database URL is not configured for matcher memory")
+    return DatabaseManager(db_url=db_url, pool_workers=1)
 
 
 @celery_app.task(bind=True, max_retries=2, name=T_MATCHER_RUN)
@@ -57,6 +71,14 @@ def run_matcher(self, payload: dict) -> dict[str, str]:
             f"enable_ai_matching={enable_ai_matching}"
         )
 
+        memory = None
+        if message.user_id:
+            memory = MatchMemory(backend=SQLAlchemyBackend(
+                _memory_db_manager().new_session,
+                user_id=message.user_id,
+                business_profile_id=message.business_profile_id,
+            ))
+
         result = reconcile(
             config=get_settings(),
             ledger_result={"records": ledger_records, "warnings": warnings},
@@ -68,6 +90,7 @@ def run_matcher(self, payload: dict) -> dict[str, str]:
             },
             all_warnings=list(warnings),
             enable_ai_matching=enable_ai_matching,
+            memory=memory,
         )
         
         if is_cancel_requested(message.run_id):
@@ -81,6 +104,8 @@ def run_matcher(self, payload: dict) -> dict[str, str]:
 
         result_ref = run_ref(message.run_id, "results", "matcher_result.json")
         write_json(result_ref, result)
+        if memory is not None:
+            memory.save()
 
         set_status(
             run_id=message.run_id,

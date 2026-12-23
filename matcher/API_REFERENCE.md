@@ -134,7 +134,7 @@ calendar to `FuzzyMatcher` directly.
 returns candidate indices in a range. It only prunes candidates: each strategy
 rechecks its full predicate.
 
-## Memory matching — `memory_match.py`
+## Memory matching — `memory_matcher/memory_matcher.py` and `memory_backend.py`
 
 ### Pattern record
 

@@ -6,7 +6,7 @@ from .exact_match import match as exact_matcher
 from .ai_matcher import AIMatcher
 from .utils.confidence import annotate_match_confidence
 from .same_side_detect import detect_same_side
-from .memory_match import MatchMemory, MemoryMatcher
+from .memory_matcher.memory_matcher import MatchMemory, MemoryMatcher
 from .residual_reconciler import ResidualReconciler
 
 from app.shared.settings import Settings
@@ -122,6 +122,7 @@ def reconcile(
     residual_bank   = fuzzy_match_result["UNRECONCILED_ITEMS"]["bank"]
 
     memory_matches: List[dict] = []
+    memory_review_queue: List[dict] = []
 
     print("[reconcile] Phase 3: memory matching starting")
     if memory is not None and residual_ledger and residual_bank:
@@ -132,7 +133,9 @@ def reconcile(
             same_side=same_side,
             amount_tol=TOLERANCES.get("TIMING_DIFFERENCE", 2.0),
         )
-        memory_matches, residual_ledger, residual_bank = memory_engine.match()
+        memory_matches, residual_ledger, residual_bank = memory_engine.match(
+            review_queue=memory_review_queue
+        )
         print(f"[reconcile] Phase 3: memory matching complete ({len(memory_matches)} matches)")
     elif memory is None:
         print("[reconcile] Phase 3: memory matching skipped (no memory store)")
@@ -308,7 +311,7 @@ def reconcile(
         "RESIDUAL_TIMING_MATCHES":    (residual_result or {}).get("timing_matches", []),
         "RESIDUAL_SPLIT_MATCHES":     (residual_result or {}).get("split_matches", []),
         "SUGGESTED_JOURNAL_ENTRIES":  (residual_result or {}).get("suggested_journal_entries", []),
-        "HUMAN_REVIEW_QUEUE":         (residual_result or {}).get("human_review_queue", []) + [
+        "HUMAN_REVIEW_QUEUE":         memory_review_queue + (residual_result or {}).get("human_review_queue", []) + [
             {"candidate_id": item["candidate_id"], "reason": "many_to_many_candidate"}
             for item in fuzzy_match_result.get("PROPOSED_MATCHES", [])
         ],

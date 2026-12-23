@@ -4,7 +4,8 @@ import os
 import dataclasses
 from typing import Optional, Any, List, Dict
 
-from matcher import reconcile
+from matcher import MatchMemory, reconcile
+from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
 from entry_point import (
     load_bank_statement,
     load_ledger
@@ -149,6 +150,7 @@ class RunBankRec:
         user_id: Optional[str] = None,
         bank_name: Optional[str] = None,
         enable_ai_matching: bool = True,
+        business_profile_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Full pipeline: load files → reconcile → persist → generate report.
@@ -210,12 +212,20 @@ class RunBankRec:
         all_warnings = ledger_data.get("war")
         all_warnings = ledger_data.get("warnings", []) + bank_data.get("warnings", [])
         print(f"[bank-rec-pipeline] run_id={run_id} enable_ai_matching={enable_ai_matching}")
+        memory = None
+        if user_id:
+            memory = MatchMemory(backend=SQLAlchemyBackend(
+                self.db_manager.new_session,
+                user_id=user_id,
+                business_profile_id=business_profile_id,
+            ))
         result = reconcile(
             config=self.config,
             ledger_result=ledger_data,
             bank_result=bank_data,
             all_warnings=all_warnings,
             enable_ai_matching=enable_ai_matching,
+            memory=memory,
         )
         result["ai_matching_enabled"] = enable_ai_matching
         result.setdefault("summary", {})["ai_matching_enabled"] = enable_ai_matching
@@ -254,6 +264,8 @@ class RunBankRec:
                     run_id=db_run_id,
                     summary=result.get("summary", {})
                 )
+                if memory is not None:
+                    memory.save()
                 
             except Exception as e:
                 print(f"Match-result persistence failed for run_id={run_id}: {e}")

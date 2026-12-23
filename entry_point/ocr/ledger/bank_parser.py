@@ -151,7 +151,10 @@ class RegisteredBankParser(LayoutParser):
                 if balance_text
                 else None
             )
-            txn_id = cells.get("txn_id", "").strip()
+            txn_id = (
+                cells.get("txn_id", "").strip()
+                or cells.get("reference_id", "").strip()
+            )
             formatted_date = date.strftime(template["date_format"]) if date else ""
             value_date = _parse_date(cells.get("value_date", ""))
             formatted_value_date = (

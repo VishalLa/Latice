@@ -73,7 +73,8 @@ GL Records + Bank Records
 | `fuzzy_matcher/__init__.py`         | Runs the fuzzy and relationship engines and combines their phase result    |
 | `fuzzy_matcher/fuzzy_match.py`      | Phase 2a — deterministic fuzzy strategies                                  |
 | `fuzzy_matcher/relationship.py`      | Phase 2b — independent 1:N, N:1, and M:N relationship matcher              |
-| `memory_match.py`                   | Phase 3 — cross-run pattern memory and persistence backends                 |
+| `memory_matcher/memory_matcher.py` | Phase 3 — cross-run pattern matching and recognition logic                  |
+| `memory_matcher/memory_backend.py` | Memory persistence backends                                                  |
 | `ai_matcher/ai_matcher.py`           | Phase 4 — LLM-backed semantic matcher (1-to-1 and many-to-1)                |
 | `ai_matcher/ai_utils.py`            | Shared LLM setup, amount helpers, candidate filtering, and subset search    |
 | `residual_reconciler.py`             | Phase 5 — classification, wide-window resolution, journal drafting          |
@@ -371,7 +372,7 @@ operates on a wider, less-certain search space by design.
 
 ```python
 from matcher import reconcile, MatchMemory
-from matcher.memory_match import JSONFileBackend  # or your own backend
+from matcher.memory_matcher.memory_backend import JSONFileBackend  # or your own backend
 from app.shared.settings import get_settings
 
 config = get_settings()

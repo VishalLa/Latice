@@ -1,10 +1,10 @@
 from types import SimpleNamespace
 
-from matcher.memory_match import (
-    InMemoryBackend,
+from matcher.memory_matcher.memory_backend import InMemoryBackend
+from matcher.memory_matcher.memory_matcher import (
     MatchMemory,
+    MemoryMatcher,
     _normalize_signature,
-    memory_matcher,
 )
 
 
@@ -29,12 +29,12 @@ def test_memory_patterns_normalize_migrate_and_match_across_runs() -> None:
         "UPI/111122223333/ZOMATO/zomato@hdfcbank/Order food",
     )
     memory.record_match(
-        "Zomato Ltd", "UPI/555566667777/ZOMATO/zomato@hdfcbank/Lunch", "ai"
+        "Zomato Ltd", "UPI/555566667777/ZOMATO/zomato@hdfcbank/Order food", "ai"
     )
     pattern = memory.lookup(
-        "Zomato Ltd", "UPI/000000000001/ZOMATO/zomato@hdfcbank/Dinner party"
+        "Zomato Ltd", "UPI/000000000001/ZOMATO/zomato@hdfcbank/Order food"
     )
-    assert pattern.bank_signature == "zomato"
+    assert pattern.bank_signature == "food order zomato"
     assert pattern.times_seen == 2
     assert len(memory._patterns) == 1
     assert not memory.is_recognized(
@@ -67,26 +67,67 @@ def test_memory_patterns_normalize_migrate_and_match_across_runs() -> None:
 
     memory.save()
     reloaded = MatchMemory(backend=memory.backend)
-    assert reloaded.is_recognized("Zomato Ltd", "UPI/42/ZOMATO/z@x/y")
+    assert reloaded.is_recognized(
+        "Zomato Ltd", "UPI/42/ZOMATO/z@x/Order food"
+    )
 
     ledger = [
         SimpleNamespace(
             ledger_id="L1", account_name="Zomato Ltd", debit_amount=500.0,
-            credit_amount=0.0,
+            credit_amount=0.0, transaction_date="2026-01-10",
         )
     ]
     bank = [
         SimpleNamespace(
             row_index=7,
-            narration="UPI/777788889999/ZOMATO/zomato@hdfcbank/Snacks",
+            narration="UPI/777788889999/ZOMATO/zomato@hdfcbank/Order food",
             debit_amount=500.0,
             credit_amount=0.0,
+            date="2026-01-11",
         )
     ]
-    matches, ledger_left, bank_left = memory_matcher(
+    matches, ledger_left, bank_left = MemoryMatcher(
         ledger, bank, memory, same_side=True, amount_tol=2.0
-    )
+    ).match()
     assert len(matches) == 1
     assert matches[0]["ledger_id"] == "L1"
     assert matches[0]["bank_id"] == 7
     assert not ledger_left and not bank_left
+
+
+def test_memory_keeps_single_word_overlap_as_separate_patterns() -> None:
+    memory = MatchMemory()
+    memory.record_match("Same Account", "UPI ravi kumar", "fuzzy")
+    memory.record_match("Same Account", "UPI kumar stores", "ai")
+
+    assert len(memory._patterns) == 2
+    assert {pattern.bank_signature for pattern in memory._patterns.values()} == {
+        "kumar ravi",
+        "kumar stores",
+    }
+
+
+def test_single_sighting_memory_candidate_is_sent_for_review() -> None:
+    memory = MatchMemory()
+    memory.record_match("Vendor", "UPI vendor foods", "fuzzy")
+    ledger = [SimpleNamespace(
+        ledger_id="L2", account_name="Vendor", debit_amount=75.0,
+        credit_amount=0.0, transaction_date="2026-01-10",
+    )]
+    bank = [SimpleNamespace(
+        row_index=8, narration="UPI vendor foods", debit_amount=75.0,
+        credit_amount=0.0, date="2026-01-11",
+    )]
+    review_queue = []
+
+    matches, ledger_left, bank_left = MemoryMatcher(
+        ledger, bank, memory, review_queue=review_queue
+    ).match()
+
+    assert not matches
+    assert not ledger_left and not bank_left
+    assert len(review_queue) == 2
+    assert all(
+        item["classification"] == "memory_candidate_requires_review"
+        for item in review_queue
+    )

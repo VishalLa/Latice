@@ -67,6 +67,7 @@ def run_reconciliation_pipeline(
     user_id: Optional[str] = None,
     bank_name: Optional[str] = None,
     enable_ai_matching: bool = True,
+    business_profile_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     run_bank_rec = get_run_bank_rec()
     print(f"[bank-rec-task] run_id={self.request.id} enable_ai_matching={enable_ai_matching}")
@@ -78,6 +79,7 @@ def run_reconciliation_pipeline(
             bank_path=bank_path,
             run_name=run_name,
             user_id=user_id,
+            business_profile_id=business_profile_id,
             bank_name=bank_name,
             enable_ai_matching=enable_ai_matching,
         )

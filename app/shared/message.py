@@ -73,6 +73,7 @@ class MatcherRunMsg(_Msg):
     template_version: str = "v1"
     options: dict = field(default_factory=dict)  # JSON-safe flags only
     schema_version: int = SCHEMA_VERSION
+    business_profile_id: str | None = None
 
 
 @dataclass

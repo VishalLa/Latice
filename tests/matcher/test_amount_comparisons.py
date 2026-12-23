@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from matcher.ai_matcher.ai_utils import (
     _filter_candidates_for_bank,
     _passes_1to1_bouncer,
     _passes_many_to_one_bouncer,
 )
 from matcher.exact_match import exact_match
-from matcher.memory_match import memory_matcher
+from matcher.memory_matcher.memory_matcher import MemoryMatcher
 from schema import BankStatement, LedgerFormat
 from matcher.utils.helper import _amounts_equal
 
@@ -96,12 +98,13 @@ def test_memory_match_accepts_float_artifact_with_zero_tolerance() -> None:
 
         @staticmethod
         def lookup(_ledger_text: str, _bank_text: str):
-            return None
+            return SimpleNamespace(times_seen=2, adjustment_type=None)
 
     ledger = LedgerFormat(
         ledger_id="L-1",
         account_name="Vendor",
         debit_amount=100.10,
+        transaction_date="2026-02-10",
     )
     bank = BankStatement(
         row_index=1,
@@ -109,15 +112,16 @@ def test_memory_match_accepts_float_artifact_with_zero_tolerance() -> None:
         template_version="1",
         narration="Vendor",
         debit_amount=100.1000000001,
+        date="2026-02-10",
     )
 
-    matches, ledger_left, bank_left = memory_matcher(
+    matches, ledger_left, bank_left = MemoryMatcher(
         [ledger],
         [bank],
         memory=RecognizedMemory(),
         same_side=True,
         amount_tol=0.0,
-    )
+    ).match()
 
     assert len(matches) == 1
     assert ledger_left == []

@@ -1,42 +1,26 @@
-# FinSync Backend (Architecture & Documentation Showcase)
+# FinSync
 
-> ⚠️ **Note:** The source code for this project is currently kept **private**. This repository serves as a portfolio showcase to explain the architecture, system design, and API structure of the FinSync backend.
+> **Architecture showcase:** The source code for this project is maintained privately. This README describes the product, system design, and API capabilities.
 
-**🌟 Live Demo:** [https://bank-rec-frontend.vercel.app](https://bank-rec-frontend.vercel.app)
+**Live demo:** [bank-rec-frontend.vercel.app](https://bank-rec-frontend.vercel.app)  
+**Code walkthrough:** Available on request at `vishalladoiya.work@gmail.com`
 
----
-
-The FinSync backend is a robust Flask API designed for bank reconciliation, bill processing, ledger reporting, TDS, and GSTR-1 workflows. Long-running reconciliation, OCR, and report work is executed by Celery with Redis, while PostgreSQL is used for reliable application data storage.
-
-![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
-![Flask](https://img.shields.io/badge/Flask-000000?logo=flask&logoColor=white)
-![Celery](https://img.shields.io/badge/Celery-37814A?logo=celery&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
-
-> **Source code is private. Code walkthrough available on request.**  
-> Contact: `vishalladoiya.work@gmail.com`
-
-**Live demo:** [https://bank-rec-frontend.vercel.app]
+FinSync is a bookkeeping and reconciliation platform for finance teams, accountants, and small businesses. It brings bank reconciliation, bill processing, accounting workflows, GST and TDS reporting, and firm workspaces into one application.
 
 ## The problem
 
-Comparing bank activity with accounting records often means moving between spreadsheets, tracing discrepancies manually, and rechecking the same work. That takes time away from close and reporting work, and makes it harder to review how a result was reached.
-
-I built FinSync for finance teams, accountants, and small businesses that need a repeatable way to process statements, review reconciliation results, and prepare follow-up accounting work.
+Matching bank activity to accounting records often means switching between spreadsheets, tracing discrepancies manually, and repeating the same checks. FinSync provides a repeatable workflow to process source documents, review reconciliation results, and prepare accounting follow-up.
 
 ## Features
 
-- Upload bank statements and ledger files in common spreadsheet formats.
-- Process PDF ledgers through document extraction and OCR.
-- Run reconciliation as background work and check progress separately.
-- Review matched, unresolved, and audit-focused results.
-- Use optional local-LLM assistance during matching.
-- Generate reports and download them for review.
-- Review and approve proposed journal entries.
-- Process bills and run bill-to-bank workflows.
-- Browse previous reconciliation runs.
+- Upload bank statements and ledger files for reconciliation.
+- Process bills and scanned documents through extraction and OCR workflows.
+- Run long tasks in the background and check their progress independently.
+- Review matched and unresolved transactions, audit information, and generated reports.
+- Approve proposed journal entries.
+- Manage journals, trial balances, TDS, GST returns, ITC, and payment workflows.
+- Work across firm and client workspaces with role-based permissions and approvals.
+- Use optional local-model assistance for matching.
 
 ## Architecture
 
@@ -44,147 +28,125 @@ I built FinSync for finance teams, accountants, and small businesses that need a
 
 ```mermaid
 flowchart LR
-    Client[Web client] --> Edge[Caddy reverse proxy]
-    Edge --> API[Flask API]
-
-    API --> Redis[(Redis<br/>broker, results, rate-limit store)]
-    API --> DB[(PostgreSQL)]
-    API --> Files[(Shared file storage)]
-
-    Redis --> Workers[Celery worker groups]
-    Workers --> DB
-    Workers --> Files
-    Workers -. optional local-model assistance .-> Ollama[Ollama]
-
-    API --> Client
+    Client[Web client] --> API[Flask API]
+    API --> Redis[(Redis<br/>Celery broker and rate-limit store)]
+    API --> Storage[(Shared file storage)]
+    Redis --> Entry[Entry and OCR workers]
+    Redis --> Matcher[Matcher workers]
+    Redis --> Service[Service and database workers]
+    Redis --> Legacy[Ledger, AI, and report worker]
+    Entry --> Storage
+    Matcher --> Storage
+    Service --> Storage
+    Service --> DB[(PostgreSQL)]
+    Matcher -. optional assistance .-> Ollama[Ollama]
 ```
 
-### Reconciliation run
+### Reconciliation workflow
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant Edge as Reverse proxy
     participant API as Flask API
     participant Files as Shared file storage
-    participant Queue as Redis
-    participant Workers as Celery workers
+    participant Redis
+    participant Entry as Entry workers
+    participant Matcher as Matcher workers
+    participant Service as Service workers
     participant DB as PostgreSQL
-    participant Model as Local model runtime
 
-    User->>Edge: Submit statement and ledger files
-    Edge->>API: Forward request
-    API->>API: Authenticate and validate upload
+    User->>API: Submit bank and ledger files
     API->>Files: Store uploaded files
-    API->>Queue: Schedule background processing
+    API->>Redis: Schedule processing
     API-->>User: Return run reference
-
-    Queue->>Workers: Deliver work
-    Workers->>Files: Read inputs and write artifacts
-    Workers->>DB: Persist results and review information
-    opt Optional assistance
-        Workers->>Model: Request local-model assistance
-        Model-->>Workers: Return assistance
-    end
-
-    User->>Edge: Check run progress
-    Edge->>API: Forward status request
-    API-->>User: Return current status and available results
-    User->>Edge: Approve proposed journal entries
-    Edge->>API: Forward approval
-    API->>DB: Record approved accounting action
+    Redis->>Entry: Extract and normalize documents
+    Entry->>Files: Store normalized inputs
+    Entry->>Service: Persist reconciliation inputs
+    Service->>DB: Save input rows
+    Service->>Matcher: Start matching
+    Matcher->>Files: Read normalized inputs
+    Matcher->>Service: Save match results
+    Service->>DB: Persist results and run state
+    User->>API: Poll status and read results
+    API-->>User: Return progress or results
 ```
 
 ### Component responsibilities
 
-- **Caddy** provides the public reverse-proxy edge in the target deployment.
-- **Flask API** handles authentication, upload validation, requests, and status/result access.
-- **Redis** supports queued work, task results, and rate-limit storage.
-- **Celery workers** process ingestion, reconciliation, accounting workflows, and reports outside the request cycle.
-- **PostgreSQL** stores application and accounting workflow data.
-- **Shared file storage** holds uploaded documents and generated artifacts used by the API and workers.
-- **Ollama** provides optional local-model assistance.
+- **Flask API** handles authentication, request validation, workspace access, task submission, and status/result access.
+- **Redis and Celery** queue background tasks and provide shared rate-limit state.
+- **Entry workers** parse bank and ledger files and run document extraction and OCR workflows.
+- **Matcher workers** run exact, fuzzy, memory, optional AI-assisted, and residual matching stages.
+- **Service workers** coordinate workflows and own database access and persistence.
+- **PostgreSQL** stores application, accounting, and workflow data.
+- **Shared file storage** holds uploaded files, normalized inputs, and generated artifacts used across workers.
+- **Ollama** can provide optional local-model assistance.
 
-### Why asynchronous processing
+Worker groups consume separate queues so ingestion, matching, service, and report work can be scaled and operated by workload. Files are shared through storage instead of being sent through Redis. The service worker is the only Compose worker with database credentials and PostgreSQL access.
 
-Document extraction, reconciliation, and report generation can take longer than a typical web request. Queueing this work lets the API respond promptly while workers process jobs independently. Separate worker groups help isolate different workloads; clients can poll for progress, and workers can retry eligible failures without keeping a browser request open.
+## Design decisions
 
-## Design decisions and trade-offs
-
-| Decision | Why I chose it | Trade-off |
+| Decision | Reason | Trade-off |
 | --- | --- | --- |
-| Queue work outside the API request | Keeps long-running document and report work from blocking request handling | Adds worker operations and status polling |
-| Separate worker groups by workload | Lets different processing stages run and scale independently | Requires coordination across stages |
-| Keep uploaded files in shared storage | Workers can process documents without sending file contents through the task broker | All participating workers need access to the same storage |
-| Use a local model runtime for optional assistance | Keeps that processing within the deployment and avoids a required external model API | Requires local compute and operational maintenance |
-| Use status polling for background work | Gives clients a simple way to follow progress without a persistent connection | Clients must poll and handle work that is still in progress |
-| Add tiered IP and user limits plus an active-run cap | Helps control repeated requests and concurrent reconciliation work | Limits require shared Redis state and may reject work at capacity |
-| Keep the API focused on orchestration and access | Allows background workers to own time-consuming processing | More components make end-to-end debugging more involved |
+| Run long work through Celery | Document extraction and reports can outlast a web request | Requires workers and status polling |
+| Split workers by workload | Processing stages can be scaled and isolated independently | Adds coordination between queues |
+| Share documents through storage | Keeps large file contents out of task messages | Workers need access to the same storage |
+| Keep database access in service workers | Centralizes persistence and transaction ownership | Adds a service hop to workflows |
+| Make AI assistance optional and local | Matching can use a local model without requiring a hosted model API | Requires local compute and model maintenance |
+| Scope firm workflows by role and client | Supports review and delegated accounting work | Permissions must be enforced across workflow operations |
 
 ## Security and reliability
 
 - JWT authentication protects account and user-scoped operations.
-- User-specific reconciliation history and results are checked against the authenticated identity.
+- Firm and client workspace operations check membership, role, and assignment permissions.
 - Uploads are validated before processing.
-- Production startup checks that application secrets are present and sufficiently strong.
-- Proxy-aware request handling supports client-IP-based controls behind a trusted proxy.
-- Tiered per-IP and per-user rate limits use Redis-backed storage. Ordinary routes fail open when that storage is unavailable; authentication routes fail closed.
-- A per-user cap limits concurrent active reconciliation submissions. Quota release on terminal run states is still planned.
-- Reconciliation results include review and audit information.
-- The API and worker container images run as non-root users.
+- Redis-backed rate limits and active reconciliation-run limits help control request volume and concurrency.
+- Workers share files through configured storage, and database credentials are restricted to the service worker in the Compose deployment.
+- Reconciliation and accounting workflows retain review and audit information.
 
 ## Technology stack
 
-| Layer | Technology | Why it fits |
-| --- | --- | --- |
-| API | Python, Flask | Clear request and service boundaries |
-| Authentication | JWT | Carries authenticated identity across API requests |
-| Background processing | Celery, Redis | Queues long-running work outside web requests |
-| Application data | PostgreSQL | Persistent storage for account and workflow data |
-| Document ingestion | Spreadsheet readers, PDF extraction, OCR | Handles supported spreadsheet and scanned-document inputs |
-| Optional AI assistance | Ollama | Runs model-assisted work within the deployment |
-| Deployment | Docker Compose, Caddy | Runs the application components and provides a reverse-proxy edge |
+| Layer | Technology |
+| --- | --- |
+| Web application | Vue 3, Pinia, Axios |
+| API | Python, Flask |
+| Authentication | JWT |
+| Background processing | Celery, Redis |
+| Application data | PostgreSQL |
+| Document processing | Spreadsheet readers, PDF extraction, OCR |
+| Optional AI assistance | Ollama |
+| Deployment | Docker Compose |
 
 ## API capabilities
 
-| Area | Capability |
+| Area | Capabilities |
 | --- | --- |
-| Authentication | Create an account, sign in, verify email, and manage an authenticated session |
-| Uploads and reconciliation | Submit bank, ledger, and bill documents for processing |
-| Status and results | Follow background work and review completed reconciliation results |
-| Reports | Generate and retrieve downloadable reports |
-| Journal approvals | Review and approve proposed journal entries |
-| History | Browse and manage previous reconciliation runs |
+| Authentication | Registration, login, email verification, and session management |
+| Reconciliation | Upload bank and ledger files, check run status, review results, and manage previous runs |
+| Bills and pipelines | Process bills, run bill-to-bank reconciliation, and generate GSTR-1 workflows |
+| Accounting | Read journals and trial balances, review TDS, and approve proposed journal entries |
+| GST and ITC | Prepare GSTR workflows, inspect ITC state, and manage period approvals |
+| Firms and clients | Manage members, client workspaces, assignments, approvals, and audit history |
+| Reports | Generate and download reconciliation and accounting reports |
 
-## Deployment
+## Project documentation
 
-The application is organized for Docker Compose deployment, with the API and worker groups running as separate services. Caddy sits at the deployment edge as the reverse proxy, while Redis, PostgreSQL, and shared file storage support the application internally. Worker groups can be scaled according to workload. Production deployments should provide persistent storage and protect the data services within the deployment network.
-
-## What I learned
-
-- Designing API boundaries around authenticated user workflows.
-- Coordinating multi-stage background jobs and status reporting.
-- Handling multiple document formats in a processing pipeline.
-- Integrating optional local-model assistance into an existing workflow.
-- Keeping shared state and files available across API and worker processes.
-- Building review steps for accounting actions rather than applying proposals silently.
+- [Backend architecture, configuration, and API details](Backend/README.md)
+- [Frontend setup and screens](Frontend/README.md)
+- [Matcher design notes](Backend/matcher/README.md)
+- [Ledger design notes](Backend/ledger/README.md)
 
 ## Roadmap
 
 - Release active-run quota when a run completes, fails, or is deleted.
 - Add end-to-end monitoring for queue wait time and worker health.
-- Expand integration and load testing for concurrent document processing.
-- Evaluate object storage for deployments that span multiple hosts.
-- Add account recovery workflows.
-- Improve reviewer feedback and reporting workflows.
+- Expand integration and load coverage for concurrent document processing.
+- Evaluate object storage for deployments spanning multiple hosts.
+- Add account recovery workflows and improve reviewer feedback.
 
 ## Contact
 
 - Email: `vishalladoiya.work@gmail.com`
-- LinkedIn: `https://www.linkedin.com/in/vishal-ladoiya-13bb45307/`
+- LinkedIn: [Vishal Ladoiya](https://www.linkedin.com/in/vishal-ladoiya-13bb45307/)
 
 I’m happy to walk through the architecture and code live.
-
-## License
-
-All rights reserved. This repository contains documentation only.

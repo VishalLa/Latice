@@ -3,6 +3,7 @@
 > **Architecture showcase:** The source code for this project is maintained privately. This README describes the product, system design, and API capabilities.
 
 **Live demo:** [bank-rec-frontend.vercel.app](https://bank-rec-frontend.vercel.app)  
+**Demo Credentials** email:- vishalladoiya.test@gmail.com | password:- 12345678
 **Code walkthrough:** Available on request at `vishalladoiya.work@gmail.com`
 
 FinSync is a bookkeeping and reconciliation platform for finance teams, accountants, and small businesses. It brings bank reconciliation, bill processing, accounting workflows, GST and TDS reporting, and firm workspaces into one application.
@@ -130,11 +131,8 @@ Worker groups consume separate queues so ingestion, matching, service, and repor
 | Reports | Generate and download reconciliation and accounting reports |
 
 ## Project documentation
-
-- [Backend architecture, configuration, and API details](Backend/README.md)
-- [Frontend setup and screens](Frontend/README.md)
-- [Matcher design notes](Backend/matcher/README.md)
-- [Ledger design notes](Backend/ledger/README.md)
+- [Matcher design notes](Matcher.md)
+- [Ledger design notes](Ledger.md)
 
 ## Roadmap
 

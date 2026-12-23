@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from matcher import MatchMemory, reconcile
+from matcher.memory_matcher.journal_account_memory import JournalAccountMemory
 from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
 from schema import BankStatement, LedgerFormat
 
@@ -72,12 +73,18 @@ def run_matcher(self, payload: dict) -> dict[str, str]:
         )
 
         memory = None
+        journal_account_memory = None
         if message.user_id:
-            memory = MatchMemory(backend=SQLAlchemyBackend(
-                _memory_db_manager().new_session,
+            session_factory = _memory_db_manager().new_session
+            journal_account_memory = JournalAccountMemory(
+                session_factory,
                 user_id=message.user_id,
-                business_profile_id=message.business_profile_id,
-            ))
+            )
+            memory = MatchMemory(backend=SQLAlchemyBackend(
+                session_factory,
+                user_id=message.user_id,
+                business_profile_id=None,
+            ), business_names=journal_account_memory.business_names)
 
         result = reconcile(
             config=get_settings(),
@@ -91,6 +98,7 @@ def run_matcher(self, payload: dict) -> dict[str, str]:
             all_warnings=list(warnings),
             enable_ai_matching=enable_ai_matching,
             memory=memory,
+            journal_account_memory=journal_account_memory,
         )
         
         if is_cancel_requested(message.run_id):

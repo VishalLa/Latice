@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from datetime import datetime
 from typing import List, Optional, Set, ClassVar, Any
 from pydantic import Field, field_validator, model_validator
 from .base import SchemaBase
@@ -24,6 +25,10 @@ class RecognizedPattern(SchemaBase):
     match_phase:      str   # "exact" | "fuzzy" | "ai"
     adjustment_type:  Optional[str]
     times_seen:       int = 1
+    confirmed_count:  int = 0
+    rejected_count:   int = 0
+    last_matched_at:  Optional[datetime] = None
+    upi_ids:          List[str] = Field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -32,6 +37,10 @@ class RecognizedPattern(SchemaBase):
             "match_phase":      self.match_phase,
             "adjustment_type":  self.adjustment_type,
             "times_seen":       self.times_seen,
+            "confirmed_count":  self.confirmed_count,
+            "rejected_count":   self.rejected_count,
+            "last_matched_at":  self.last_matched_at.isoformat() if self.last_matched_at else None,
+            "upi_ids":          list(self.upi_ids),
         }
 
     @staticmethod
@@ -42,6 +51,10 @@ class RecognizedPattern(SchemaBase):
             match_phase=d.get("match_phase", "fuzzy"),
             adjustment_type=d.get("adjustment_type"),
             times_seen=int(d.get("times_seen", 1)),
+            confirmed_count=int(d.get("confirmed_count", 0)),
+            rejected_count=int(d.get("rejected_count", 0)),
+            last_matched_at=d.get("last_matched_at"),
+            upi_ids=list(d.get("upi_ids", [])),
         )
 
 

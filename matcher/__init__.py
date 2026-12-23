@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from .fuzzy_matcher import run_fuzzy_matcher, FuzzyMatcher
 from .base import Matcher
@@ -7,6 +7,8 @@ from .ai_matcher import AIMatcher
 from .utils.confidence import annotate_match_confidence
 from .same_side_detect import detect_same_side
 from .memory_matcher.memory_matcher import MatchMemory, MemoryMatcher
+from .memory_matcher.journal_account_memory import JournalAccountMemory
+from .memory_matcher.memory_backend import SQLAlchemyBackend
 from .residual_reconciler import ResidualReconciler
 
 from app.shared.settings import Settings
@@ -20,6 +22,8 @@ __all__ = [
     "MemoryMatcher",
     "ResidualReconciler",
     "MatchMemory",
+    "JournalAccountMemory",
+    "SQLAlchemyBackend",
     "reconcile",
 ]
 
@@ -79,6 +83,7 @@ def reconcile(
     same_side: bool = True,
     auto_detect_same_side: bool = True,
     memory:  Optional["MatchMemory"] = None,
+    journal_account_memory: Optional[Any] = None,
     llm: Optional[ChatOllama] = None,
     enable_ai_matching: bool = True,
     enable_residual_reconciliation: bool = True
@@ -211,6 +216,7 @@ def reconcile(
             same_side=same_side,
             llm=llm,
             enable_llm=enable_ai_matching,
+            journal_account_memory=journal_account_memory,
         )
         residual_result = residual_engine.match()
         print("[reconcile] Phase 5: residual reconciliation complete")
@@ -236,7 +242,9 @@ def reconcile(
         for m in fuzzy_match_result.get("FUZZY_MATCHES", [])
     ]
     ai_matches_annotated = [
-        annotate_match_confidence({**m, "match_phase": "ai"})
+        annotate_match_confidence({
+            **m, "match_phase": "ai", "review_status": "unconfirmed"
+        })
         for m in combined_ai_matches
     ]
     ai_audit_queue_annotated = [
@@ -272,9 +280,6 @@ def reconcile(
             fuzzy_match_result.get("FUZZY_MATCHES", []), gl_by_id, bank_by_id, "fuzzy"
         )
         memory.record_matches_from_records(
-            combined_ai_matches, gl_by_id, bank_by_id, "ai"
-        )
-        memory.record_matches_from_records(
             memory_matches, gl_by_id, bank_by_id, "memory"
         )
         memory_stats = memory.stats()
@@ -290,6 +295,7 @@ def reconcile(
             "proposed_many_to_many_matches": len(fuzzy_match_result.get("PROPOSED_MATCHES", [])),
             "many_to_many":        fuzzy_match_result.get("M2M_STATS", {}),
             "memory_matches":      len(memory_matches_annotated),
+            "ai_calls_saved":      len(memory_matches_annotated),
             "ai_matches":          len(combined_ai_matches),
             "ai_audit_queue":      len(ai_audit_queue),
             "unreconciled_ledger": len(final_unreconciled["ledger"]),

@@ -1,6 +1,9 @@
 from types import SimpleNamespace
+import json
 
-from matcher.memory_matcher.memory_backend import InMemoryBackend
+import pytest
+
+from matcher.memory_matcher.memory_backend import InMemoryBackend, JSONFileBackend
 from matcher.memory_matcher.memory_matcher import (
     MatchMemory,
     MemoryMatcher,
@@ -29,7 +32,7 @@ def test_memory_patterns_normalize_migrate_and_match_across_runs() -> None:
         "UPI/111122223333/ZOMATO/zomato@hdfcbank/Order food",
     )
     memory.record_match(
-        "Zomato Ltd", "UPI/555566667777/ZOMATO/zomato@hdfcbank/Order food", "ai"
+        "Zomato Ltd", "UPI/555566667777/ZOMATO/zomato@hdfcbank/Order food", "exact"
     )
     pattern = memory.lookup(
         "Zomato Ltd", "UPI/000000000001/ZOMATO/zomato@hdfcbank/Order food"
@@ -98,13 +101,25 @@ def test_memory_patterns_normalize_migrate_and_match_across_runs() -> None:
 def test_memory_keeps_single_word_overlap_as_separate_patterns() -> None:
     memory = MatchMemory()
     memory.record_match("Same Account", "UPI ravi kumar", "fuzzy")
-    memory.record_match("Same Account", "UPI kumar stores", "ai")
+    memory.record_match("Same Account", "UPI kumar stores", "exact")
 
     assert len(memory._patterns) == 2
     assert {pattern.bank_signature for pattern in memory._patterns.values()} == {
         "kumar ravi",
         "kumar stores",
     }
+
+
+def test_business_profile_names_are_removed_from_bank_signatures() -> None:
+    memory = MatchMemory(business_names=["Acme Traders Ltd", "Acme Retail"])
+    memory.record_match(
+        "Cafe Vendor", "UPI/123456/ACME RETAIL/ABC CAFE", "fuzzy"
+    )
+
+    pattern = memory.lookup("Cafe Vendor", "UPI/999999/ABC CAFE")
+    assert pattern is not None
+    assert pattern.bank_signature == "abc cafe"
+    assert not memory.is_recognized("Cafe Vendor", "UPI/123456/ACME RETAIL")
 
 
 def test_single_sighting_memory_candidate_is_sent_for_review() -> None:
@@ -131,3 +146,51 @@ def test_single_sighting_memory_candidate_is_sent_for_review() -> None:
         item["classification"] == "memory_candidate_requires_review"
         for item in review_queue
     )
+
+
+def test_approval_strengthens_pattern_and_rejection_unlearns_it() -> None:
+    memory = MatchMemory()
+    memory.record_match("Vendor Foods", "UPI vendor foods", "fuzzy")
+    pattern = memory.lookup("Vendor Foods", "UPI vendor foods")
+    assert pattern is not None
+    assert pattern.times_seen == 1
+    assert pattern.confirmed_count == 0
+
+    memory.record_match("Vendor Foods", "UPI vendor foods", "approved")
+    assert pattern.times_seen == 2
+    assert pattern.confirmed_count == 1
+    assert memory.reject_match("Vendor Foods", "UPI vendor foods")
+    assert pattern.confirmed_count == 0
+    assert pattern.times_seen == 2
+    assert pattern.rejected_count == 1
+    assert memory.reject_match("Vendor Foods", "UPI vendor foods")
+    assert pattern.times_seen == 1
+    assert memory.reject_match("Vendor Foods", "UPI vendor foods")
+    assert not memory._patterns
+
+
+def test_ai_suggestions_are_not_learned_before_review() -> None:
+    memory = MatchMemory()
+    memory.record_match("Vendor Foods", "UPI vendor foods", "ai")
+    assert not memory._patterns
+
+
+def test_memory_keeps_upi_ids_and_explanation_metadata() -> None:
+    memory = MatchMemory()
+    memory.record_match(
+        "Vendor Foods", "UPI/12345/vendor@okaxis/vendor foods", "fuzzy"
+    )
+    memory.record_match(
+        "Vendor Foods", "UPI/67890/vendor@okaxis/vendor foods", "fuzzy"
+    )
+    pattern = memory.lookup("Vendor Foods", "UPI/vendor@okaxis/vendor foods")
+    assert pattern is not None
+    assert pattern.upi_ids == ["vendor@okaxis"]
+    assert pattern.last_matched_at is not None
+
+
+def test_json_backend_raises_for_damaged_memory_file(tmp_path) -> None:
+    path = tmp_path / "memory.json"
+    path.write_text("{broken", encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        JSONFileBackend(str(path)).load()

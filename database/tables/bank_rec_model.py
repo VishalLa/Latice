@@ -156,6 +156,7 @@ class MatchResultModel(Base):
     matched_amount: Mapped[Optional[float]] = mapped_column(Float)
     matched_date: Mapped[Optional[date_]] = mapped_column(Date)
     details: Mapped[Optional[str]] = mapped_column(Text)
+    review_status: Mapped[Optional[str]] = mapped_column(String(24))
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -230,6 +231,14 @@ class MatchPatternModel(Base):
     adjustment_type: Mapped[Optional[str]] = mapped_column(String(128))
 
     times_seen: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    confirmed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    rejected_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    last_matched_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    upi_ids: Mapped[List[str]] = mapped_column(JSON, nullable=False, default=list)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -243,6 +252,10 @@ class MatchPatternModel(Base):
             "match_phase": self.match_phase,
             "adjustment_type": self.adjustment_type,
             "times_seen": self.times_seen,
+            "confirmed_count": self.confirmed_count,
+            "rejected_count": self.rejected_count,
+            "last_matched_at": self.last_matched_at.isoformat() if self.last_matched_at else None,
+            "upi_ids": list(self.upi_ids or []),
         }
 
 class AuditInvestigationItemModel(Base):

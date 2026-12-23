@@ -28,6 +28,7 @@ from .tables.ledger_tax_models import (
 )
 
 from .tables.business_profile_model import BusinessProfileModel
+from .tables.journal_account_memory_model import JournalAccountMemoryModel
 from .tables.itc_payment_models import BillPaymentModel, ItcEventModel, ItcPeriodModel
 from .tables.firm_models import (
     ApprovalModel, 
@@ -65,6 +66,7 @@ __all__ = [
     "AuditInvestigationItemModel",
 
     "BusinessProfileModel",
+    "JournalAccountMemoryModel",
     "ItcEventModel",
     "ItcPeriodModel",
     "BillPaymentModel",

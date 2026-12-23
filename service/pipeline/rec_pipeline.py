@@ -5,7 +5,7 @@ import dataclasses
 from typing import Optional, Any, List, Dict
 
 from matcher import MatchMemory, reconcile
-from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
+from matcher import JournalAccountMemory, SQLAlchemyBackend
 from entry_point import (
     load_bank_statement,
     load_ledger
@@ -129,12 +129,14 @@ class RunBankRec:
         self, 
         matches_data: List[Dict[str, Any]], 
         ignored_data: List[Dict[str, Any]], 
-        audit_data: List[Dict[str, Any]]
+        audit_data: List[Dict[str, Any]],
+        run_id: Optional[str] = None,
     ) -> Dict[str, str]:
         success = self.bank_rec_service.push_reconciliation_results(
             matches_data=matches_data,
             ignored_data=ignored_data,
-            audit_data=audit_data
+            audit_data=audit_data,
+            run_id=run_id,
         )
         return {"status": "success" if success else "failed"}
         
@@ -213,12 +215,17 @@ class RunBankRec:
         all_warnings = ledger_data.get("warnings", []) + bank_data.get("warnings", [])
         print(f"[bank-rec-pipeline] run_id={run_id} enable_ai_matching={enable_ai_matching}")
         memory = None
+        journal_account_memory = None
         if user_id:
+            journal_account_memory = JournalAccountMemory(
+                self.db_manager.new_session,
+                user_id=user_id,
+            )
             memory = MatchMemory(backend=SQLAlchemyBackend(
                 self.db_manager.new_session,
                 user_id=user_id,
-                business_profile_id=business_profile_id,
-            ))
+                business_profile_id=None,
+            ), business_names=journal_account_memory.business_names)
         result = reconcile(
             config=self.config,
             ledger_result=ledger_data,
@@ -226,6 +233,7 @@ class RunBankRec:
             all_warnings=all_warnings,
             enable_ai_matching=enable_ai_matching,
             memory=memory,
+            journal_account_memory=journal_account_memory,
         )
         result["ai_matching_enabled"] = enable_ai_matching
         result.setdefault("summary", {})["ai_matching_enabled"] = enable_ai_matching

@@ -8,6 +8,7 @@ from datetime import date, datetime
 from dateutil import parser as dateparser
 from sqlalchemy import MetaData, Table, inspect, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from .base import Base
 from .tables import user
@@ -31,12 +32,101 @@ class DatabaseMigrations:
 
     def after_create_all(self) -> None:
         self._migrate_match_pattern_scope()
+        self._collapse_profile_scoped_match_patterns()
+        self._migrate_match_memory_metadata()
+        self._migrate_match_review_status()
         self._migrate_user_gstin()
         self._migrate_user_type()
         self._migrate_bill_business_selection()
         self._migrate_gstr1_original_invoice_number()
         self._backfill_bill_dates()
         self._migrate_run_scoped_reconciliation_auxiliary_rows()
+
+    def _collapse_profile_scoped_match_patterns(self) -> None:
+        """Move learned patterns to the user book scope and merge duplicates."""
+        if not inspect(self.engine).has_table("match_pattern"):
+            return
+
+        from .tables.bank_rec_model import MatchPatternModel
+
+        with Session(self.engine) as session:
+            rows = session.query(MatchPatternModel).filter(
+                MatchPatternModel.user_id.is_not(None)
+            ).all()
+            grouped = {}
+            for row in rows:
+                grouped.setdefault((row.user_id, row.pattern_key), []).append(row)
+
+            changed = False
+            for pattern_rows in grouped.values():
+                profile_rows = [
+                    row for row in pattern_rows if row.business_profile_id is not None
+                ]
+                if not profile_rows:
+                    continue
+
+                user_row = next(
+                    (row for row in pattern_rows if row.business_profile_id is None),
+                    profile_rows[0],
+                )
+                user_row.business_profile_id = None
+                user_row.times_seen = max(row.times_seen for row in pattern_rows)
+                for row in pattern_rows:
+                    if row is not user_row:
+                        session.delete(row)
+                changed = True
+
+            if changed:
+                session.commit()
+
+    def _migrate_match_memory_metadata(self) -> None:
+        inspector = inspect(self.engine)
+        if not inspector.has_table("match_pattern"):
+            return
+        columns = {column["name"] for column in inspector.get_columns("match_pattern")}
+        quote = self.engine.dialect.identifier_preparer.quote
+        additions = {
+            "confirmed_count": "INTEGER NOT NULL DEFAULT 0",
+            "rejected_count": "INTEGER NOT NULL DEFAULT 0",
+            "last_matched_at": "DATETIME",
+            "upi_ids": "JSON",
+        }
+        with self.engine.begin() as connection:
+            for name, type_sql in additions.items():
+                if name not in columns:
+                    connection.execute(text(
+                        f"ALTER TABLE {quote('match_pattern')} "
+                        f"ADD COLUMN {quote(name)} {type_sql}"
+                    ))
+            connection.execute(text(
+                f"UPDATE {quote('match_pattern')} "
+                f"SET {quote('last_matched_at')} = {quote('updated_at')} "
+                f"WHERE {quote('last_matched_at')} IS NULL"
+            ))
+            connection.execute(text(
+                f"UPDATE {quote('match_pattern')} SET {quote('upi_ids')} = '[]' "
+                f"WHERE {quote('upi_ids')} IS NULL"
+            ))
+
+    def _migrate_match_review_status(self) -> None:
+        inspector = inspect(self.engine)
+        if not inspector.has_table("match_result"):
+            return
+        columns = {column["name"] for column in inspector.get_columns("match_result")}
+        if "review_status" in columns:
+            return
+        quote = self.engine.dialect.identifier_preparer.quote
+        with self.engine.begin() as connection:
+            connection.execute(text(
+                f"ALTER TABLE {quote('match_result')} "
+                f"ADD COLUMN {quote('review_status')} VARCHAR(24)"
+            ))
+            connection.execute(text(
+                f"UPDATE {quote('match_result')} "
+                f"SET {quote('review_status')} = CASE "
+                f"WHEN {quote('match_type')} = 'ai' THEN 'unconfirmed' "
+                f"ELSE 'automatic' END"
+            ))
 
     def _migrate_match_pattern_scope(self) -> None:
         """Scope saved patterns by user and optional business profile."""
@@ -241,10 +331,22 @@ class DatabaseMigrations:
                         text(f"DROP INDEX {quote(name)}")
                     )
                 migration_table.create(connection)
-                copied_columns = [
-                    name for name in model_table.columns.keys() if name in old_columns
-                ]
+                copied_columns = list(model_table.columns.keys())
                 names = ", ".join(quote(name) for name in copied_columns)
+                expressions = []
+                for name in copied_columns:
+                    if name in old_columns:
+                        expressions.append(quote(name))
+                    elif name in {"confirmed_count", "rejected_count"}:
+                        expressions.append("0")
+                    elif name == "upi_ids":
+                        expressions.append("'[]'")
+                    elif name == "last_matched_at" and "updated_at" in old_columns:
+                        expressions.append(quote("updated_at"))
+                    elif name == "times_seen":
+                        expressions.append("1")
+                    else:
+                        expressions.append("NULL")
                 legacy_firm_filter = (
                     f" WHERE {quote('firm_id')} IS NULL"
                     if "firm_id" in old_columns
@@ -253,7 +355,7 @@ class DatabaseMigrations:
                 connection.execute(
                     text(
                         f"INSERT INTO {quote(temporary_name)} ({names}) "
-                        f"SELECT {names} FROM {quote('match_pattern')}"
+                        f"SELECT {', '.join(expressions)} FROM {quote('match_pattern')}"
                         f"{legacy_firm_filter}"
                     )
                 )

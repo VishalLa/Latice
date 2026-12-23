@@ -98,7 +98,7 @@ _RPC_METHODS = {
     "ledger": {
         "get_trial_balance", "get_journal_entries", "get_tds_register",
     },
-    "journal": {"approve_journal_entries"},
+    "journal": {"approve_journal_entries", "review_reconciliation_matches"},
     "admin": {"promote_user"},
     "firm": {
         "create_firm", "list_firms", "update_firm", "list_members", "add_member",

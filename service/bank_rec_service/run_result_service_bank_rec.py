@@ -184,6 +184,7 @@ class ResultBankRec:
                 "ledger_id": lid,
                 "bank_id": bid,
                 "match_type": mr.match_type,
+                "review_status": mr.review_status,
                 "adjustment_type": mr.adjustment_type,
                 "amount": mr.matched_amount,
                 "date": mr.matched_date.isoformat() if mr.matched_date else None,

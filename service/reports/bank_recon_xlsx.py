@@ -294,7 +294,7 @@ def _write_memory_matches(wb, matches: list) -> None:
     _set_col_widths(ws, [4, 14, 14, 34, 12, 50])
 
     r = _title(ws, 1, "RECURRING-PATTERN (MEMORY) MATCHES", 6,
-               f"{len(matches)} matches recognised from prior runs, before the AI phase ran")
+               f"{len(matches)} matches recognised using saved memory before the AI phase")
     r = _col_headers(ws, r, [
         "#", "Ledger ID", "Bank Row", "Pattern", "Confidence", "Details",
     ])

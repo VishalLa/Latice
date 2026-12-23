@@ -106,19 +106,19 @@ def start_reconciliation():
     
     if not ledger_file or not bank_file or not ledger_file.filename or not bank_file.filename:
         return jsonify({
-            "ok": False, 
+            "ok": False,
             "error": "ledger_file and bank_file are required"
         }), 400
         
     if not _allowed(ledger_file.filename) or not _allowed(bank_file.filename):
         return jsonify({
-            "ok": False, 
+            "ok": False,
             "error": "Ledger files must be CSV, XLSX, or PDF; bank statements must be CSV or XLSX"
         }), 400
 
     if bank_name and len(bank_name) > 128:
         return jsonify({
-            "ok": False, 
+            "ok": False,
             "error": "bank_name must be 128 characters or fewer"
         }), 400
 
@@ -208,7 +208,7 @@ def run_status(run_id: str):
     
     if owner_id is not None and owner_id != user_id:
         return jsonify({
-            "ok": False, 
+            "ok": False,
             "error": "Run not found"
         }), 404
 
@@ -330,6 +330,33 @@ def approve_journal_entries(run_id: str):
         user_id=scoped_user_id("approve")[0],
         run_id=run["id"],
     )), 200
+
+
+@app.route("/reconciliation/<run_id>/matches/review", methods=["POST"])
+@api_decrator("normal")
+def review_reconciliation_matches(run_id: str):
+    entries = (request.get_json(silent=True) or {}).get("matches")
+    if not isinstance(entries, list) or not entries:
+        return jsonify({
+            "ok": False, 
+            "error": "matches must be a non-empty list"
+        }), 400
+
+    user_id = scoped_user_id("approve")[0]
+    _, result_service, posting = _services()
+    run = result_service.find_run(run_id=run_id, user_id=user_id)
+    if run is None:
+        return jsonify({
+            "ok": False, 
+            "error": "Run not found"
+        }), 404
+
+    result = posting.review_reconciliation_matches(
+        reviewed_matches=entries,
+        user_id=user_id,
+        run_id=run["id"],
+    )
+    return jsonify(result), 200
 
 
 @app.route("/previous/runs/<user_id>", methods=["GET"])

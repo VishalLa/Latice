@@ -7,7 +7,7 @@ from database import BusinessProfileModel, DatabaseManager, User
 from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
 
 
-def test_match_patterns_are_user_and_profile_scoped(tmp_path) -> None:
+def test_match_patterns_are_user_scoped_and_profile_rows_collapse(tmp_path) -> None:
     db = DatabaseManager(f"sqlite:///{tmp_path / 'legacy-patterns.db'}")
     with db.engine.begin() as connection:
         connection.execute(
@@ -87,6 +87,10 @@ def test_match_patterns_are_user_and_profile_scoped(tmp_path) -> None:
         "match_phase": "fuzzy",
         "adjustment_type": None,
         "times_seen": 1,
+        "confirmed_count": 1,
+        "rejected_count": 2,
+        "last_matched_at": "2026-05-06T00:00:00",
+        "upi_ids": ["vendor@okaxis"],
     }
     second_snapshot["other-key"] = {
         "ledger_signature": "ledger other",
@@ -111,6 +115,9 @@ def test_match_patterns_are_user_and_profile_scoped(tmp_path) -> None:
 
     assert set(user_a.load()) == {"shared-key", "other-key"}
     assert user_a.load()["shared-key"]["ledger_signature"] == "ledger A"
+    assert user_a.load()["shared-key"]["confirmed_count"] == 1
+    assert user_a.load()["shared-key"]["rejected_count"] == 2
+    assert user_a.load()["shared-key"]["upi_ids"] == ["vendor@okaxis"]
     assert user_b.load()["shared-key"]["ledger_signature"] == "ledger B"
 
     profile_a.save(
@@ -142,6 +149,14 @@ def test_match_patterns_are_user_and_profile_scoped(tmp_path) -> None:
     updated = user_a.load()
     updated["shared-key"]["times_seen"] = 4
     user_a.save(updated)
+    assert user_a.load()["shared-key"]["times_seen"] == 4
+
+    # Book patterns use the user's books, so historical profile variants are
+    # consolidated when the schema is initialized again.
+    db.init_db()
+    assert profile_a.load() == {}
+    assert profile_b.load() == {}
+    assert user_a.load()["shared-key"]["ledger_signature"] == "ledger A"
     assert user_a.load()["shared-key"]["times_seen"] == 4
 
     indexes = inspect(db.engine).get_indexes("match_pattern")

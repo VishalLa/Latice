@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, Optional, Protocol
 
@@ -19,11 +20,11 @@ class JSONFileBackend:
     def load(self) -> Dict[str, dict]:
         if not self.path.exists():
             return {}
-        try:
-            with open(self.path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            return {}
+        with open(self.path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError(f"Memory file must contain a JSON object: {self.path}")
+        return data
 
     def save(self, data: Dict[str, dict]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -93,6 +94,9 @@ class SQLAlchemyBackend:
             }
 
             for key, d in data.items():
+                last_matched_at = d.get("last_matched_at")
+                if isinstance(last_matched_at, str):
+                    last_matched_at = datetime.fromisoformat(last_matched_at)
                 row = existing.get(key)
                 if row is not None:
                     row.ledger_signature = d.get("ledger_signature", "")
@@ -100,6 +104,10 @@ class SQLAlchemyBackend:
                     row.match_phase      = d.get("match_phase", "fuzzy")
                     row.adjustment_type  = d.get("adjustment_type")
                     row.times_seen       = int(d.get("times_seen", 1))
+                    row.confirmed_count  = int(d.get("confirmed_count", 0))
+                    row.rejected_count   = int(d.get("rejected_count", 0))
+                    row.last_matched_at  = last_matched_at
+                    row.upi_ids          = list(d.get("upi_ids", []))
                 else:
                     session.add(model_cls(
                         user_id=self._user_id,
@@ -110,6 +118,10 @@ class SQLAlchemyBackend:
                         match_phase=d.get("match_phase", "fuzzy"),
                         adjustment_type=d.get("adjustment_type"),
                         times_seen=int(d.get("times_seen", 1)),
+                        confirmed_count=int(d.get("confirmed_count", 0)),
+                        rejected_count=int(d.get("rejected_count", 0)),
+                        last_matched_at=last_matched_at,
+                        upi_ids=list(d.get("upi_ids", [])),
                     ))
 
             session.commit()

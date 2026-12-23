@@ -42,13 +42,15 @@ def process_post_data(
     self,
     matches_data: List[Dict[str, Any]], 
     ignored_data: List[Dict[str, Any]], 
-    audit_data: List[Dict[str, Any]]
+    audit_data: List[Dict[str, Any]],
+    run_id: Optional[str] = None,
 ) -> Dict[str, str]:
     try:
         return get_run_bank_rec().process_post_data(
             matches_data=matches_data,
             ignored_data=ignored_data,
-            audit_data=audit_data
+            audit_data=audit_data,
+            run_id=run_id,
         )
     except Exception as exc:
         raise self.retry(exc=exc, countdown=10)

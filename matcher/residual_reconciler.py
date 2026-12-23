@@ -58,6 +58,7 @@ class ResidualReconciler(Matcher):
         same_side: bool = True,
         calendar: Optional[BusinessCalendar] = None,
         enable_llm: bool = True,
+        journal_account_memory: Optional[Any] = None,
     ) -> None:
         super().__init__(
             pending_ledger=pending_ledger,
@@ -69,9 +70,8 @@ class ResidualReconciler(Matcher):
             enable_llm=enable_llm,
         )
         self.residual_matches: List[Dict[str, Any]] = []
-        self.llm = llm if llm is not None else (
-            get_shared_llm(config=self.config) if enable_llm else None
-        )
+        self.journal_account_memory = journal_account_memory
+        self.llm = llm
         
         self._cal: BusinessCalendar = self.calendar
         self._prepare_calendar()
@@ -622,23 +622,11 @@ class ResidualReconciler(Matcher):
         skip_reason: Optional[str] = None
         if not self.enable_llm:
             skip_reason = "AI drafting disabled by caller"
-        else:
-            try:
-                if self.llm is None:
-                    self.llm = get_shared_llm(config=self.config)
-            except Exception as conn_err:
-                llm_available = False
-                skip_reason = str(conn_err)
 
         drafts: List[dict] = []
         still_unresolved: List[Dict[str, Any]] = []
 
         prompt_template = None
-        if llm_available:
-            prompt_template = ChatPromptTemplate.from_messages([
-                ("system", ResidualReconciler._DRAFT_PROMPT_SYSTEM),
-                ("human", "BANK NARRATION: {narration}\nAMOUNT: {amount:.2f}\nDIRECTION: {direction}"),
-            ])
 
         for entry in missing_bank:
             bank = entry["item"]
@@ -647,8 +635,31 @@ class ResidualReconciler(Matcher):
 
             suggestion: Optional[DraftAccountSuggestion] = None
             source = "llm"
-            if llm_available and prompt_template is not None:
+            if self.journal_account_memory is not None:
+                remembered_account = self.journal_account_memory.lookup(
+                    narration,
+                    "out" if direction == "debit" else "in" if direction == "credit" else "unknown",
+                )
+                if remembered_account:
+                    suggestion = DraftAccountSuggestion(
+                        counter_account=remembered_account,
+                        entry_narrative=(
+                            "Previously approved account suggestion from this bank "
+                            "narration; review this draft before posting."
+                        ),
+                        confidence=0.85,
+                    )
+                    source = "memory"
+
+            if suggestion is None and llm_available:
                 try:
+                    if self.llm is None:
+                        self.llm = get_shared_llm(config=self.config)
+                    if prompt_template is None:
+                        prompt_template = ChatPromptTemplate.from_messages([
+                            ("system", ResidualReconciler._DRAFT_PROMPT_SYSTEM),
+                            ("human", "BANK NARRATION: {narration}\nAMOUNT: {amount:.2f}\nDIRECTION: {direction}"),
+                        ])
                     prompt = prompt_template.format_messages(
                         narration=narration,
                         amount=amt,
@@ -681,6 +692,7 @@ class ResidualReconciler(Matcher):
                 "date": _safe_str(bank, "date"),
                 "amount": amt,
                 "narration": narration,
+                "direction": "out" if direction == "debit" else "in" if direction == "credit" else "unknown",
                 "debit_account": debit_account,
                 "credit_account": credit_account,
                 "entry_narrative": suggestion.entry_narrative,

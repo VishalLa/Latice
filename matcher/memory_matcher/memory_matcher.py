@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple, Set
 
 from schema import RecognizedPattern
@@ -9,11 +10,13 @@ from ..base import Matcher
 from ..utils.helper import _STOPWORDS, _INDIAN_PREFIX_RE, _amounts_equal, _to_date
 
 from .memory_backend import InMemoryBackend, MemoryBackend
+from .journal_account_memory import narration_signature
 
 
 _VPA_RE = re.compile(r"@[a-z0-9.\-]+", re.I)
 _WHITESPACE_RE = re.compile(r"\s+")
 _NON_ALNUM_RE  = re.compile(r"[^a-z0-9 ]+")
+_UPI_ID_RE = re.compile(r"\b[a-z0-9._-]+@[a-z0-9.-]+\b", re.I)
 
 _SIGNATURE_NOISE = set(_STOPWORDS) | {
     "pvt", "private", "limited", "india", "indian", "ltd", "llp",
@@ -65,9 +68,11 @@ def _has_core(tokens: Set[str]) -> bool:
 class MatchMemory:
     def __init__(
         self, 
-        backend: Optional[MemoryBackend] = None
+        backend: Optional[MemoryBackend] = None,
+        business_names: Optional[List[str]] = None,
     ) -> None:
         self.backend = backend or InMemoryBackend()
+        self.business_names = tuple(name for name in (business_names or []) if name)
         self._patterns: Dict[str, RecognizedPattern] = {}
         self._by_ledger: Dict[str, List[RecognizedPattern]] = {}
         self._index_dirty = True
@@ -75,7 +80,7 @@ class MatchMemory:
         for d in self.backend.load().values():
             p = RecognizedPattern.from_dict(d)
             p.ledger_signature = _normalize_signature(p.ledger_signature)
-            p.bank_signature = _normalize_signature(p.bank_signature)
+            p.bank_signature = self._normalize_bank_signature(p.bank_signature)
             
             if not p.ledger_signature or not p.bank_signature:
                 continue
@@ -85,6 +90,46 @@ class MatchMemory:
                 existing.times_seen += p.times_seen
             else:
                 self._patterns[key] = p
+
+    def _normalize_bank_signature(self, text: Optional[str]) -> str:
+        if self.business_names:
+            return narration_signature(text or "", self.business_names)
+        return _normalize_signature(text)
+
+    @staticmethod
+    def _upi_ids(text: Optional[str]) -> List[str]:
+        return sorted({value.lower() for value in _UPI_ID_RE.findall(str(text or ""))})
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(timezone.utc).replace(tzinfo=None)
+
+    @classmethod
+    def is_stale(
+        cls, pattern: RecognizedPattern, max_age_days: int = 365
+    ) -> bool:
+        if pattern.last_matched_at is None:
+            return False
+        seen_at = pattern.last_matched_at
+        if seen_at.tzinfo is not None:
+            seen_at = seen_at.astimezone(timezone.utc).replace(tzinfo=None)
+        return seen_at < cls._now() - timedelta(days=max_age_days)
+
+    def _touch_pattern(
+        self,
+        pattern: RecognizedPattern,
+        bank_text: Optional[str],
+        match_phase: str,
+        adjustment_type: Optional[str],
+    ) -> None:
+        pattern.times_seen += 1
+        if match_phase == "approved":
+            pattern.confirmed_count += 1
+        elif match_phase != "memory":
+            pattern.match_phase = match_phase
+            pattern.adjustment_type = adjustment_type
+        pattern.last_matched_at = self._now()
+        pattern.upi_ids = sorted(set(pattern.upi_ids) | set(self._upi_ids(bank_text)))
     
     
     def _ensure_index(self) -> None:
@@ -98,20 +143,20 @@ class MatchMemory:
 
     def lookup(
         self, 
-        ledger_text: Optional[str], 
+        ledger_text: Optional[str],
         bank_text:   Optional[str]
     ) -> Optional[RecognizedPattern]:
         ledger_sig = _normalize_signature(ledger_text)
-        bank_tokens = set(_signature_tokens(bank_text))
-        if not ledger_text or not bank_tokens:
+        bank_tokens = set(self._normalize_bank_signature(bank_text).split())
+        if not ledger_sig or not bank_tokens:
             return None
         
         self._ensure_index()
         best: Optional[RecognizedPattern] = None
         for p in self._by_ledger.get(ledger_sig, []):
-            sorted = set(p.bank_signature.split())
-            if sorted and sorted <= bank_tokens:
-                if best is None or len(sorted) > len(best.bank_signature.split()):
+            pattern_tokens = set(p.bank_signature.split())
+            if pattern_tokens and pattern_tokens <= bank_tokens:
+                if best is None or len(pattern_tokens) > len(best.bank_signature.split()):
                     best = p
         
         return best
@@ -135,8 +180,11 @@ class MatchMemory:
         match_phase:     str,
         adjustment_type: Optional[str] = None,
     ) -> None:
+        # An AI suggestion is not evidence until a reviewer confirms it.
+        if match_phase == "ai":
+            return
         ledger_sig = _normalize_signature(ledger_text)
-        bank_tokens = set(_signature_tokens(bank_text))
+        bank_tokens = set(self._normalize_bank_signature(bank_text).split())
         if not ledger_sig or not _has_core(bank_tokens):
             return  # nothing stable to key on
 
@@ -152,16 +200,14 @@ class MatchMemory:
             ]
             if remembered:
                 p = max(remembered, key=lambda item: len(item.bank_signature.split()))
-                p.times_seen += 1
+                self._touch_pattern(p, bank_text, "memory", adjustment_type)
             return
 
         # Exact signatures include valid one-word names. Let those recur, but
         # do not collapse two different multiword names through one shared word.
         for p in ledger_patterns:
             if set(p.bank_signature.split()) == bank_tokens:
-                p.times_seen += 1
-                p.match_phase = match_phase
-                p.adjustment_type = adjustment_type
+                self._touch_pattern(p, bank_text, match_phase, adjustment_type)
                 return
 
         # A signature can be narrowed only when at least two words identify the
@@ -185,6 +231,9 @@ class MatchMemory:
                 )
                 if clash is not None and clash is not p:
                     clash.times_seen += p.times_seen
+                    clash.confirmed_count += p.confirmed_count
+                    clash.rejected_count += p.rejected_count
+                    clash.upi_ids = sorted(set(clash.upi_ids) | set(p.upi_ids))
                     p = clash
                 else:
                     self._patterns[_pattern_key(
@@ -192,22 +241,57 @@ class MatchMemory:
                     )] = p
                 self._index_dirty = True
 
-            p.times_seen += 1
-            p.match_phase = match_phase
-            p.adjustment_type = adjustment_type
+            self._touch_pattern(p, bank_text, match_phase, adjustment_type)
             return
         
         new_p = RecognizedPattern(
             ledger_signature=ledger_sig,
             bank_signature=" ".join(sorted(bank_tokens)),
             match_phase=match_phase,
-            adjustment_type=adjustment_type
+            adjustment_type=adjustment_type,
+            confirmed_count=1 if match_phase == "approved" else 0,
+            last_matched_at=self._now(),
+            upi_ids=self._upi_ids(bank_text),
         )
         self._patterns[_pattern_key(
             ledger_sig=new_p.ledger_signature,
             bank_sig=new_p.bank_signature
         )] = new_p
         self._index_dirty = True
+
+    def reject_match(
+        self,
+        ledger_text: Optional[str],
+        bank_text: Optional[str],
+    ) -> bool:
+        """Remove one unit of trust from a rejected ledger/narration pair."""
+        ledger_sig = _normalize_signature(ledger_text)
+        bank_tokens = set(self._normalize_bank_signature(bank_text).split())
+        if not ledger_sig or not bank_tokens:
+            return False
+
+        self._ensure_index()
+        candidates = []
+        for pattern in self._by_ledger.get(ledger_sig, []):
+            stored = set(pattern.bank_signature.split())
+            if stored <= bank_tokens or len(stored & bank_tokens) >= 2:
+                candidates.append((pattern, len(stored & bank_tokens)))
+        if not candidates:
+            return False
+
+        pattern = max(candidates, key=lambda item: item[1])[0]
+        pattern.rejected_count += 1
+        if pattern.confirmed_count:
+            pattern.confirmed_count -= 1
+        elif pattern.times_seen:
+            pattern.times_seen -= 1
+
+        if pattern.times_seen <= 0 and pattern.confirmed_count <= 0:
+            self._patterns.pop(
+                _pattern_key(pattern.ledger_signature, pattern.bank_signature), None
+            )
+            self._index_dirty = True
+        return True
         
         
     def record_matches_from_records(
@@ -241,6 +325,13 @@ class MatchMemory:
             "recurring_patterns": sum(
                 1 for p in self._patterns.values() if p.times_seen > 1
             ),
+            "confirmed_patterns": sum(
+                1 for p in self._patterns.values() if p.confirmed_count > 0
+            ),
+            "stale_patterns": sum(
+                1 for p in self._patterns.values() if self.is_stale(p)
+            ),
+            "rejections": sum(p.rejected_count for p in self._patterns.values()),
         }
 
 
@@ -388,9 +479,26 @@ class MemoryMatcher(Matcher):
                     )
                     continue
                 date_gap = abs((bank_date - gl_date).days)
-                if pattern.times_seen < 2:
+                is_stale = getattr(self.memory, "is_stale", lambda _pattern: False)
+                if is_stale(pattern):
                     unestablished.append(
-                        (bank_id, bank, pattern, date_gap, "Pattern has fewer than two prior sightings; review before accepting.")
+                        (bank_id, bank, pattern, date_gap, "Pattern was unused for over a year; review before accepting.")
+                    )
+                    continue
+                if (
+                    getattr(pattern, "times_seen", 0) < 2
+                    and getattr(pattern, "confirmed_count", 0) < 1
+                ):
+                    unestablished.append(
+                        (bank_id, bank, pattern, date_gap, "Pattern has fewer than two sightings and no human approval; review before accepting.")
+                    )
+                    continue
+                if (
+                    getattr(pattern, "match_phase", None) == "ai"
+                    and getattr(pattern, "confirmed_count", 0) < 1
+                ):
+                    unestablished.append(
+                        (bank_id, bank, pattern, date_gap, "AI pattern has not been confirmed by a reviewer; review this candidate.")
                     )
                     continue
                 candidates.append((bank_id, bank, pattern, date_gap))
@@ -438,7 +546,8 @@ class MemoryMatcher(Matcher):
                     self._review_pair(gl, found, reason, date_gap)
                     continue
 
-                inner_label = pattern.adjustment_type
+                pattern_signature = getattr(pattern, "bank_signature", "")
+                inner_label = getattr(pattern, "adjustment_type", None)
                 if inner_label and inner_label.startswith("Recognized Recurring Pattern"):
                     inner_label = None
                 self.memory_matches.append({
@@ -450,10 +559,21 @@ class MemoryMatcher(Matcher):
                     ),
                     "confidence_score": "High",
                     "details": (
-                        f"Counterparty narration recognized from "
-                        f"{pattern.times_seen} prior sighting(s); amount and direction "
-                        f"confirmed, with the closest date ({date_gap} day(s) apart)."
+                        f"Pattern '{pattern_signature}' matched from "
+                        f"{getattr(pattern, 'times_seen', 0)} sighting(s), "
+                        f"{getattr(pattern, 'confirmed_count', 0)} "
+                        f"human confirmation(s), last seen "
+                        f"{pattern.last_matched_at.isoformat() if getattr(pattern, 'last_matched_at', None) else 'unknown'}; "
+                        f"amount and direction confirmed, with the closest date "
+                        f"({date_gap} day(s) apart)."
                     ),
+                    "pattern_signature": pattern_signature,
+                    "confirmed_count": getattr(pattern, "confirmed_count", 0),
+                    "last_matched_at": (
+                        pattern.last_matched_at.isoformat()
+                        if getattr(pattern, "last_matched_at", None) else None
+                    ),
+                    "upi_ids": list(getattr(pattern, "upi_ids", [])),
                     "date_gap_days": date_gap,
                     "match_phase": "memory",
                 })

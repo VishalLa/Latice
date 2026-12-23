@@ -374,6 +374,10 @@ class PushBankRecData:
                     ledger_format_id=ledger_fk,
                     bank_statement_id=bank_fk,
                     match_type=match_type,
+                    review_status=m.get(
+                        "review_status",
+                        "unconfirmed" if match_type == "ai" else "automatic",
+                    ),
                     adjustment_type=m.get("adjustment_type"),
                     confidence_score=str(m.get("confidence_score")) if m.get("confidence_score") is not None else None,
                     matched_amount=amount,
@@ -496,6 +500,7 @@ class PushBankRecData:
                         ledger_format_id=None,
                         bank_statement_id=resolve_bank(d.get("bank_id")),
                         match_type="residual_draft",
+                        review_status="pending_review",
                         adjustment_type=f"{d.get('debit_account')} Dr / {d.get('credit_account')} Cr",
                         confidence_score=str(d.get("confidence")) if d.get("confidence") is not None else None,
                         matched_amount=d.get("amount"),
@@ -567,23 +572,27 @@ class PushBankRecData:
         matches_data: List[Dict[str, Any]],
         ignored_data: List[Dict[str, Any]],
         audit_data: List[Dict[str, Any]],
+        run_id: Optional[str] = None,
     ) -> bool:
 
+        # MatchPatternModel is long-lived user memory. Per-run reconciliation
+        # results belong in MatchResultModel and must be tied to their run.
+        if matches_data:
+            if run_id is None:
+                return False
+            if not self.push_match_result_rows(run_id=run_id, other_matches=matches_data):
+                return False
+
         def _op(session: Session) -> bool:
-            db_matches = [
-                MatchPatternModel(**data)
-                for data in matches_data
-            ]
             db_ignored = [
-                IgnoredMetadataRecordModel(**data)
+                IgnoredMetadataRecordModel(**{**data, "run_id": run_id})
                 for data in ignored_data
             ]
             db_audit = [
-                AuditInvestigationItemModel(**data)
+                AuditInvestigationItemModel(**{**data, "run_id": run_id})
                 for data in audit_data
             ]
 
-            session.add_all(db_matches)
             session.add_all(db_ignored)
             session.add_all(db_audit)
 

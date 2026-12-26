@@ -1,0 +1,414 @@
+<mxfile host="65bd71144e" pages="3">
+    <diagram id="page1-overview" name="1. Microservice Architecture">
+        <mxGraphModel dx="2055" dy="1430" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2160" pageHeight="1180" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="frontend" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Web Client&#xa;Vue 3 SPA · Pinia · Axios&#xa;JWT bearer auth · status polling" vertex="1">
+                    <mxGeometry height="100" width="280" x="130" y="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="migrate" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Migration Job&#xa;service/manage_db.py&#xa;Runs once before API startup" vertex="1">
+                    <mxGeometry height="100" width="380" x="1680" y="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="api" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="API Container · Flask / Gunicorn&#xa;Blueprints: auth · reconciliation · bills · ledger · reports&#xa;Profiles · firms/clients · ITC · payments · approvals&#xa;JWT + client scope · CORS · rate limits · ServiceClient RPC" vertex="1">
+                    <mxGeometry height="170" width="420" x="60" y="200" as="geometry"/>
+                </mxCell>
+                <mxCell id="volume" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Shared bill_uploads volume&#xa;raw uploads · normalized JSON · run artifacts&#xa;report files served via authenticated API" vertex="1">
+                    <mxGeometry height="140" width="360" x="620" y="200" as="geometry"/>
+                </mxCell>
+                <mxCell id="redis" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Redis · Celery Broker / Results&#xa;Queues: entry_point · matcher · service · db_storage&#xa;legacy: ai · ledger · report · run status / rate quota" vertex="1">
+                    <mxGeometry height="160" width="420" x="1120" y="200" as="geometry"/>
+                </mxCell>
+                <mxCell id="postgres" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="PostgreSQL&#xa;SQLAlchemy persistence&#xa;users · bills · journals · profiles · firms/clients&#xa;ITC events/periods · payments · approvals/audit&#xa;reconciliation runs / matches" vertex="1">
+                    <mxGeometry height="140" width="380" x="1680" y="200" as="geometry"/>
+                </mxCell>
+                <mxCell id="entry" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Entry Worker · entry_point.queue&#xa;entry_point/tasks.py: process_run&#xa;Parallel ledger + bank extract (Celery group/chord)&#xa;ledger_handler loaders · normalize records · write run artifacts&#xa;Send db.store_inputs to service worker" vertex="1">
+                    <mxGeometry height="200" width="380" x="240" y="580" as="geometry"/>
+                </mxCell>
+                <mxCell id="matcher" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Matcher Worker · matcher.queue&#xa;matcher/tasks.py: run_matcher&#xa;Read normalized inputs → matcher.reconcile()&#xa;Same-side · exact · fuzzy/relationship · optional memory&#xa;AI via Ollama · residuals/review → write result artifact" vertex="1">
+                    <mxGeometry height="200" width="400" x="760" y="580" as="geometry"/>
+                </mxCell>
+                <mxCell id="service" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Service Worker · service.queue + db_storage.queue&#xa;DB RPC and workflow orchestration&#xa;Firm/client scope · profiles · approvals · audit&#xa;Bills · ledger rebuild · GSTR-1/3B · ITC · payments&#xa;Persistence, XLSX reports, matcher handoff &amp; run state" vertex="1">
+                    <mxGeometry height="200" width="420" x="1340" y="580" as="geometry"/>
+                </mxCell>
+                <mxCell id="report" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Report generation &amp; downloads&#xa;service/reports/*.py · XLSX generation&#xa;Generated artifacts on shared volume → authenticated API download" vertex="1">
+                    <mxGeometry height="110" width="400" x="220" y="980" as="geometry"/>
+                </mxCell>
+                <mxCell id="ollama" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Ollama local LLM&#xa;Matcher semantic proposals &amp; journal drafts&#xa;Model configured by OLLAMA_NAME" vertex="1">
+                    <mxGeometry height="110" width="380" x="770" y="980" as="geometry"/>
+                </mxCell>
+                <mxCell id="ocr" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Optional OCR Worker · ocr.queue&#xa;entry_point.ocr tasks · PDF extraction / parsing&#xa;Docker Compose profile: next (off by default)" vertex="1">
+                    <mxGeometry height="110" width="380" x="1240" y="980" as="geometry"/>
+                </mxCell>
+                <mxCell id="legacy" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Legacy Worker · ai / ledger / report queues&#xa;app.celery + legacy task modules&#xa;Remaining legacy OCR / bill / ledger / report jobs&#xa;Separate OCR worker is opt-in (compose profile: next)" vertex="1">
+                    <mxGeometry height="130" width="360" x="1660" y="980" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_web_api" edge="1" parent="1" source="frontend" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="api" value="HTTPS / JSON / multipart">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_migrate_pg" edge="1" parent="1" source="migrate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#9673a6;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="postgres" value="schema migration">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_api_vol" edge="1" parent="1" source="api" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#666666;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;exitX=1;exitY=0.41;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="volume" value="save upload /&#xa;serve download">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_api_redis" edge="1" parent="1" source="api" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.35;exitY=1;exitDx=0;exitDy=0;entryX=0.143;entryY=1;entryDx=0;entryDy=0;" target="redis" value="enqueue tasks · service RPC · status/quota">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="207" y="425"/>
+                            <mxPoint x="1180" y="425"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_api_service_rpc" edge="1" parent="1" source="api" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#d6b656;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;exitX=0.18;exitY=1;exitDx=0;exitDy=0;entryX=0.143;entryY=0;entryDx=0;entryDy=0;" target="service" value="service.api_call · sync result over Celery">
+                    <mxGeometry relative="1" x="-0.25" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="136" y="465"/>
+                            <mxPoint x="1400" y="465"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_entry_vol" edge="1" parent="1" source="entry" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.39;entryY=1;entryDx=0;entryDy=0;" target="volume" value="raw + normalized files">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="430" y="505"/>
+                            <mxPoint x="760" y="505"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_redis_entry" edge="1" parent="1" source="redis" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.79;entryY=0;entryDx=0;entryDy=0;" target="entry" value="entry_point.queue">
+                    <mxGeometry relative="1" x="-0.2" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1225" y="545"/>
+                            <mxPoint x="540" y="545"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_redis_service" edge="1" parent="1" source="redis" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="service" value="service + db_storage queues">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1435" y="465"/>
+                            <mxPoint x="1550" y="465"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_service_pg" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.8;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="postgres" value="ORM reads/writes">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1676" y="430"/>
+                            <mxPoint x="1870" y="430"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_service_matcher" edge="1" parent="1" source="service" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0;exitY=0.35;exitDx=0;exitDy=0;entryX=1;entryY=0.35;entryDx=0;entryDy=0;" target="matcher" value="matcher.run (via Redis)">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_matcher_service" edge="1" parent="1" source="matcher" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.7;exitDx=0;exitDy=0;entryX=0;entryY=0.7;entryDx=0;entryDy=0;" target="service" value="db.store_results (via Redis)">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_entry_service" edge="1" parent="1" source="entry" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.24;entryY=1;entryDx=0;entryDy=0;" target="service" value="db.store_inputs (via Redis)">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="525" y="835"/>
+                            <mxPoint x="1440" y="835"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_matcher_ollama" edge="1" parent="1" source="matcher" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="ollama" value="HTTP · AI matching /&#xa;draft suggestions">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_report_vol" edge="1" parent="1" source="report" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.195;entryY=1;entryDx=0;entryDy=0;" target="volume" value="write XLSX">
+                    <mxGeometry relative="1" x="0.35" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="690" y="1035"/>
+                            <mxPoint x="690" y="340"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_redis_ocr" edge="1" parent="1" source="redis" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.38;exitY=1;exitDx=0;exitDy=0;entryX=0.105;entryY=0;entryDx=0;entryDy=0;" target="ocr" value="ocr.queue (optional)">
+                    <mxGeometry relative="1" x="0.45" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_redis_legacy" edge="1" parent="1" source="redis" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.9;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="legacy" value="ai / ledger / report queues">
+                    <mxGeometry relative="1" x="0.25" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1498" y="395"/>
+                            <mxPoint x="1840" y="395"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+    <diagram id="page2-matching" name="2. Matcher Module Detail">
+        <mxGraphModel dx="2059" dy="1159" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1200" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="input" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Inputs from matcher task&#xa;LedgerFormat[] + BankStatement[]&#xa;normalized JSON · shared run_id / user_id" vertex="1">
+                    <mxGeometry height="100" width="340" x="80" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="orchestrator" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="matcher/__init__.py · reconcile()&#xa;Owns phase order, unmatched pools, options,&#xa;confidence annotation &amp; quality summary" vertex="1">
+                    <mxGeometry height="100" width="420" x="560" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="same" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 0 · same_side_detect.py&#xa;Advisory debit/credit orientation check&#xa;Warns on disagreement; configured value remains in use" vertex="1">
+                    <mxGeometry height="140" width="340" x="80" y="230" as="geometry"/>
+                </mxCell>
+                <mxCell id="exact" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 1 · exact_match.py&#xa;Date + integer-paise amount&#xa;Reference / UTR confirmation pass, then date+amount pass" vertex="1">
+                    <mxGeometry height="140" width="340" x="500" y="230" as="geometry"/>
+                </mxCell>
+                <mxCell id="fuzzy" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 2a · fuzzy_matcher/fuzzy_match.py&#xa;Deterministic strategies: metadata/reversal checks;&#xa;transit, checks, fees, text, transposition, rounding, NSF,&#xa;interest/tax, zero-sum, aggregation, split fee + tax" vertex="1">
+                    <mxGeometry height="160" width="400" x="920" y="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="relationship" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 2b · fuzzy_matcher/relationship.py&#xa;Relationship matcher on remaining rows&#xa;1:N · N:1 · M:N; bounded combinations / proposals&#xa;Wrapper combines matches, audit, proposals &amp; residue" vertex="1">
+                    <mxGeometry height="160" width="420" x="1400" y="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="memory" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 3 · memory_match.py&#xa;Optional MatchMemory + pluggable backends&#xa;Only runs when caller supplies memory" vertex="1">
+                    <mxGeometry height="140" width="380" x="1440" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="ai" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 4 · ai_matcher/ai_matcher.py&#xa;Ollama: sliding-window 1:1 + constrained many:1&#xa;Candidate bouncer checks amount/direction; confidence gate&#xa;low-confidence / invalid proposals go to audit or are dropped" vertex="1">
+                    <mxGeometry height="160" width="440" x="860" y="460" as="geometry"/>
+                </mxCell>
+                <mxCell id="ai_utils" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="ai_matcher/ai_utils.py&#xa;LLM setup / availability · candidate filtering&#xa;subset search · safe structured-output parsing" vertex="1">
+                    <mxGeometry height="110" width="320" x="920" y="680" as="geometry"/>
+                </mxCell>
+                <mxCell id="residual" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce5cd;strokeColor=#d79b00;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Phase 5 · residual_reconciler.py&#xa;Classify timing / split / missing-entry / unclassifiable&#xa;Resolve timing &amp; subset splits · draft journal suggestions&#xa;Build human-review queue; heuristic fallback if LLM unavailable" vertex="1">
+                    <mxGeometry height="160" width="440" x="280" y="460" as="geometry"/>
+                </mxCell>
+                <mxCell id="confidence" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="utils/confidence.py&#xa;Normalize numeric + label confidence&#xa;Summarize quality by match type" vertex="1">
+                    <mxGeometry height="110" width="360" x="320" y="860" as="geometry"/>
+                </mxCell>
+                <mxCell id="output" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Matcher result artifact&#xa;Exact / fuzzy / memory / AI matches&#xa;AI audit + residual timing/split + journal drafts&#xa;Human review + unreconciled items + warnings" vertex="1">
+                    <mxGeometry height="150" width="500" x="820" y="840" as="geometry"/>
+                </mxCell>
+                <mxCell id="task_io" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="matcher/tasks.py · run_matcher&#xa;Validate message → load normalized artifacts&#xa;Call reconcile() → write result JSON&#xa;Queue db.store_results; update stage status" vertex="1">
+                    <mxGeometry height="150" width="380" x="1440" y="840" as="geometry"/>
+                </mxCell>
+                <mxCell id="base" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Shared matcher/base.py&#xa;Matcher contract · pools · direction helpers · settings" vertex="1">
+                    <mxGeometry height="90" width="600" x="80" y="1060" as="geometry"/>
+                </mxCell>
+                <mxCell id="boundary" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;fontStyle=1;align=center;verticalAlign=middle;spacing=8;" value="Safety / determinism boundaries&#xa;Integer-paise comparisons · bounded group searches · residual-only progression&#xa;AI proposals are rechecked against deterministic amount/direction constraints" vertex="1">
+                    <mxGeometry height="90" width="1000" x="820" y="1060" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_in" edge="1" parent="1" source="input" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="orchestrator" value="reconcile(config, ledger,&#xa;bank, warnings, ...)">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_orch" edge="1" parent="1" source="orchestrator" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.2;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="same" value="phase sequence">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="644" y="185"/>
+                            <mxPoint x="250" y="185"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="m_same_exact" edge="1" parent="1" source="same" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="exact" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_exact_fuzzy" edge="1" parent="1" source="exact" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="fuzzy" value="unmatched&#xa;pools">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_fuzzy_rel" edge="1" parent="1" source="fuzzy" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="relationship" value="residual&#xa;pools">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_rel_memory" edge="1" parent="1" source="relationship" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.55;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="memory" value="remaining rows">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_memory_ai" edge="1" parent="1" source="memory" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="ai" value="remaining&#xa;rows">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_ai_utils" edge="1" parent="1" source="ai" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="ai_utils" value="LLM helpers">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_ai_residual" edge="1" parent="1" source="ai" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="residual" value="remaining&#xa;rows + audit">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_residual_conf" edge="1" parent="1" source="residual" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="confidence" value="annotate all match phases">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_conf_out" edge="1" parent="1" source="confidence" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="output" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_output_task" edge="1" parent="1" source="output" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#4d4d4d;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="task_io" value="persist result&#xa;artifact">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="m_task_boundary" edge="1" parent="1" source="task_io" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#9673a6;strokeWidth=1.5;fontSize=10;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.81;entryY=0;entryDx=0;entryDy=0;" target="boundary" value="queued DB persistence">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+    <diagram id="page3-ledger" name="3. Ledger Build Pipeline Detail">
+        <mxGraphModel dx="2714" dy="1527" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2020" pageHeight="1580" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="in_bills" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;fontStyle=1;" value="bills: list[dict]&#xa;(_status, direction, vendor_name,&#xa;taxable_amount, cgst/sgst/igst,&#xa;grand_total, account_name, ...)" vertex="1">
+                    <mxGeometry height="75" width="320" x="360" y="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="jgroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#82b366;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="journal.py — to_journal_entry(bill)&#xa;dispatches on bill[&quot;direction&quot;] / bill[&quot;return_type&quot;]" vertex="1">
+                    <mxGeometry height="200" width="480" x="280" y="210" as="geometry"/>
+                </mxCell>
+                <mxCell id="j1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="_purchase_entry&#xa;Dr. Purchase/Expense&#xa;+ Input GST&#xa;Cr. Creditor" vertex="1">
+                    <mxGeometry height="60" width="210" x="300" y="265" as="geometry"/>
+                </mxCell>
+                <mxCell id="j2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="_sales_entry&#xa;Dr. Debtor/Cash&#xa;Cr. Sales + Output GST" vertex="1">
+                    <mxGeometry height="60" width="210" x="530" y="265" as="geometry"/>
+                </mxCell>
+                <mxCell id="j3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="_purchase_return_entry&#xa;reverses a purchase (debit note)" vertex="1">
+                    <mxGeometry height="50" width="210" x="300" y="340" as="geometry"/>
+                </mxCell>
+                <mxCell id="j4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="_sales_return_entry&#xa;reverses a sale (credit note)" vertex="1">
+                    <mxGeometry height="50" width="210" x="530" y="340" as="geometry"/>
+                </mxCell>
+                <mxCell id="in_ob" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;fontStyle=1;" value="opening_balances.json" vertex="1">
+                    <mxGeometry height="65" width="240" x="1080" y="210" as="geometry"/>
+                </mxCell>
+                <mxCell id="obgroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#82b366;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="opening_balances.py — load_opening_balances()" vertex="1">
+                    <mxGeometry height="165" width="440" x="980" y="325" as="geometry"/>
+                </mxCell>
+                <mxCell id="ob1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="resolve_account(name)&#xa;free-text → COA entry;&#xa;keyword group inference&#xa;(&quot;rent&quot;→Indirect Expenses,&#xa;&quot;furniture&quot;→Fixed Assets);&#xa;fallback: Indirect Expenses" vertex="1">
+                    <mxGeometry height="95" width="190" x="1000" y="375" as="geometry"/>
+                </mxCell>
+                <mxCell id="ob2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" value="Auto-balance opening entry&#xa;against Capital account&#xa;if Dr ≠ Cr&#xa;&#xa;→ returns (JournalEntry[], period_start)" vertex="1">
+                    <mxGeometry height="95" width="190" x="1210" y="375" as="geometry"/>
+                </mxCell>
+                <mxCell id="gstr1group" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9673a6;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="ledger/gstr/gstr1.py — GSTR1Builder.build(period_label)&#xa;built from outward bills; orchestrated separately by service/run_pipelines.py" vertex="1">
+                    <mxGeometry height="280" width="460" x="1480" y="210" as="geometry"/>
+                </mxCell>
+                <mxCell id="g1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="b2b&#xa;invoice-level rows for&#xa;registered buyers&#xa;(GSTIN ≥15 chars)" vertex="1">
+                    <mxGeometry height="60" width="200" x="1500" y="265" as="geometry"/>
+                </mxCell>
+                <mxCell id="g2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="b2c_large&#xa;grouped by (place of supply, rate)&#xa;for inter-state unregistered&#xa;invoices ≥ ₹2,50,000" vertex="1">
+                    <mxGeometry height="60" width="200" x="1720" y="265" as="geometry"/>
+                </mxCell>
+                <mxCell id="g3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="nil_rated&#xa;Nil-rated / Exempt / Non-GST,&#xa;split B2B vs B2C" vertex="1">
+                    <mxGeometry height="60" width="200" x="1500" y="340" as="geometry"/>
+                </mxCell>
+                <mxCell id="g4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="hsn_summary (Table 12)&#xa;grouped by HSN/SAC + UOM&#xa;+ rate, split across line items" vertex="1">
+                    <mxGeometry height="60" width="200" x="1720" y="340" as="geometry"/>
+                </mxCell>
+                <mxCell id="g5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="totals — grand totals for reconciliation&#xa;warnings — e.g. missing invoice numbers, missing HSN codes" vertex="1">
+                    <mxGeometry height="55" width="420" x="1500" y="415" as="geometry"/>
+                </mxCell>
+                <mxCell id="tdsgroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9673a6;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="tds.py — TDSEngine.process_bill() — sits between journal.py and ledger.py" vertex="1">
+                    <mxGeometry height="245" width="820" x="100" y="560" as="geometry"/>
+                </mxCell>
+                <mxCell id="t1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;align=left;spacingLeft=6;" value="detect_section(description)&#xa;keyword table:&#xa;rent → 194I(b) · plant/machinery → 194I(a)&#xa;professional/CA/CS/doctor → 194J(b)&#xa;technical/IT/software → 194J(a)&#xa;contractor/labour → 194C&#xa;commission/brokerage → 194H&#xa;interest (non-bank) → 194A · salary → 192&#xa;(caller can override with explicit tds_section)" vertex="1">
+                    <mxGeometry height="135" width="320" x="120" y="610" as="geometry"/>
+                </mxCell>
+                <mxCell id="t6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="build_form_26q(quarter, start, end)&#xa;NSDL quarterly return line format (section_code e.g. &quot;194Jb&quot;)" vertex="1">
+                    <mxGeometry height="35" width="320" x="120" y="755" as="geometry"/>
+                </mxCell>
+                <mxCell id="t2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="Aggregate threshold tracking&#xa;running per-deductee, per-section&#xa;total across the FY; once threshold&#xa;crossed, TDS applies from that&#xa;payment forward + warns to review&#xa;earlier under-deducted payments" vertex="1">
+                    <mxGeometry height="90" width="210" x="460" y="610" as="geometry"/>
+                </mxCell>
+                <mxCell id="t3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="Section 206AA&#xa;no valid PAN →&#xa;rate = max(section_rate, 20%)&#xa;rate_enhanced_206aa = True" vertex="1">
+                    <mxGeometry height="80" width="210" x="460" y="710" as="geometry"/>
+                </mxCell>
+                <mxCell id="t4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;align=left;spacingLeft=6;" value="Rewrites journal entry:&#xa;Purchase Dr [taxable] · Input CGST/SGST Dr&#xa;→ To Vendor Cr [net = gross − TDS]&#xa;→ To TDS Payable Cr [tds_amount]" vertex="1">
+                    <mxGeometry height="90" width="210" x="690" y="610" as="geometry"/>
+                </mxCell>
+                <mxCell id="t5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="mark_deposited() / tds_deposit_entry()&#xa;tracks challan BSR code, serial no.,&#xa;deposit date → TDS Payable → Bank" vertex="1">
+                    <mxGeometry height="80" width="210" x="690" y="710" as="geometry"/>
+                </mxCell>
+                <mxCell id="glgroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#9673a6;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="general_ledger_class.py — GeneralLedger.post_entries()" vertex="1">
+                    <mxGeometry height="130" width="440" x="980" y="620" as="geometry"/>
+                </mxCell>
+                <mxCell id="gl1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="Posts every EntryLine to its&#xa;LedgerAccount; auto-creates&#xa;accounts as needed" vertex="1">
+                    <mxGeometry height="65" width="190" x="1000" y="670" as="geometry"/>
+                </mxCell>
+                <mxCell id="gl2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" value="Generates &quot;To .../By ...&quot;&#xa;particulars from the&#xa;opposite side(s) of each entry" vertex="1">
+                    <mxGeometry height="65" width="190" x="1210" y="670" as="geometry"/>
+                </mxCell>
+                <mxCell id="close" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;dashed=1;" value="close_books(gl, close_on, period_label)&#xa;computes Gross Profit &amp; Net P&amp;L from&#xa;Trading/P&amp;L balances → ClosingResult&#xa;(closing journal entries) — optional" vertex="1">
+                    <mxGeometry height="95" width="340" x="580" y="900" as="geometry"/>
+                </mxCell>
+                <mxCell id="repgroup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;verticalAlign=top;fontStyle=1;fontSize=11;align=left;spacingLeft=10;spacingTop=6;" value="ledger.py — reporting functions (read off posted GeneralLedger)" vertex="1">
+                    <mxGeometry height="140" width="780" x="980" y="900" as="geometry"/>
+                </mxCell>
+                <mxCell id="rep1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;" value="trial_balance(gl, as_on)&#xa;Dr/Cr closing balances&#xa;per account + balance check" vertex="1">
+                    <mxGeometry height="75" width="175" x="995" y="950" as="geometry"/>
+                </mxCell>
+                <mxCell id="rep2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;" value="gst_summary(gl, period_label)&#xa;output vs input CGST/SGST/IGST;&#xa;ITC set-off waterfall:&#xa;IGST→IGST/CGST/SGST→CGST→SGST;&#xa;net payable + carry-forward ITC" vertex="1">
+                    <mxGeometry height="75" width="210" x="1185" y="950" as="geometry"/>
+                </mxCell>
+                <mxCell id="rep3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;" value="extract_cash_book(gl)&#xa;merged Cash + Bank&#xa;postings, running balance" vertex="1">
+                    <mxGeometry height="75" width="170" x="1410" y="950" as="geometry"/>
+                </mxCell>
+                <mxCell id="rep4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;" value="creditors_ageing(gl, as_on)&#xa;buckets: Current / 30-60 /&#xa;60-90 / 90+ days" vertex="1">
+                    <mxGeometry height="75" width="150" x="1595" y="950" as="geometry"/>
+                </mxCell>
+                <mxCell id="orch" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1;align=center;" value="ledger/__init__.py — build_complete_ledger(bills, opening_balances_json, as_on_date, period_label,&#xa;financial_year, deductor_tan, deductor_name, close_books_on)" vertex="1">
+                    <mxGeometry height="60" width="680" x="780" y="1140" as="geometry"/>
+                </mxCell>
+                <mxCell id="orch_steps" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;align=left;spacingLeft=8;" value="1. Load opening balances → 2. Build journal entries → 3. Apply TDS to purchase-side entries&#xa;→ 4. Post to GeneralLedger and optionally close books → 5. Compute trial balance / GST summary / cash book / ageing&#xa;→ 6. Build TDS register, Form 26Q and pending deposits → 7. Return accounting result (GST return builders run separately)" vertex="1">
+                    <mxGeometry height="65" width="580" x="830" y="1245" as="geometry"/>
+                </mxCell>
+                <mxCell id="result" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=10;fontStyle=1;align=center;" value="build_complete_ledger() result → general_ledger · trial_balance · gst_summary&#xa;cash_book · creditors_ageing · TDS register / Form 26Q · closing balances&#xa;GSTR-1/2B/3B results are built by the separate GST return workflow" vertex="1">
+                    <mxGeometry height="70" width="680" x="780" y="1360" as="geometry"/>
+                </mxCell>
+                <mxCell id="minimal" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=9;dashed=1;align=center;" value="Minimal path (without full TDS orchestration): ledger/ledger.py — build_ledger(bills, opening_balances)&#xa;posts opening and transaction entries, optionally closes books → returns (GeneralLedger, entries, ClosingResult | None)" vertex="1">
+                    <mxGeometry height="55" width="680" x="780" y="1475" as="geometry"/>
+                </mxCell>
+                <mxCell id="le1" edge="1" parent="1" source="in_bills" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="jgroup">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le2" edge="1" parent="1" source="in_ob" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="obgroup">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le3" edge="1" parent="1" source="in_bills" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="gstr1group">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1710" y="78"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="le4" edge="1" parent="1" source="jgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;fontSize=9;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.512;entryY=0;entryDx=0;entryDy=0;" target="tdsgroup" value="raw JournalEntry[]&#xa;(purchase-side)">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le5" edge="1" parent="1" source="tdsgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;fontSize=9;labelBackgroundColor=#ffffff;exitX=1;exitY=0.51;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="glgroup" value="TDS-adjusted&#xa;JournalEntry[]">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le6" edge="1" parent="1" source="obgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;fontSize=9;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="glgroup" value="opening JournalEntry[]&#xa;+ period_start">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le7" edge="1" parent="1" source="glgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="close">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1090" y="850"/>
+                            <mxPoint x="750" y="850"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="le8" edge="1" parent="1" source="glgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.65;exitY=1;exitDx=0;exitDy=0;entryX=0.367;entryY=0;entryDx=0;entryDy=0;" target="repgroup">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le9" edge="1" parent="1" source="repgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.35;exitY=1;exitDx=0;exitDy=0;entryX=0.695;entryY=0;entryDx=0;entryDy=0;" target="orch">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le10" edge="1" parent="1" source="tdsgroup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="orch">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="305" y="1170"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="le11" edge="1" parent="1" source="gstr1group" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="orch">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1825" y="1170"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="le12" edge="1" parent="1" source="orch" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="orch_steps">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le13" edge="1" parent="1" source="orch_steps" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="result">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="le14" edge="1" parent="1" source="result" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="minimal">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

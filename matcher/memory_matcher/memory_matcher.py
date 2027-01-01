@@ -328,6 +328,12 @@ class MatchMemory:
             pattern.confirmed_count -= 1
         elif pattern.times_seen:
             pattern.times_seen -= 1
+
+        if pattern.times_seen <= 0 and pattern.confirmed_count <= 0:
+            self._patterns.pop(
+                _pattern_key(pattern.ledger_signature, pattern.bank_signature), None
+            )
+            self._index_dirty = True
         return True
         
         

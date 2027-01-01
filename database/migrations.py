@@ -346,6 +346,8 @@ class DatabaseMigrations:
                         expressions.append("0")
                     elif name == "upi_ids":
                         expressions.append("'[]'")
+                    elif name == "transaction_ids":
+                        expressions.append("'[]'")
                     elif name == "last_matched_at" and "updated_at" in old_columns:
                         expressions.append(quote("updated_at"))
                     elif name == "times_seen":

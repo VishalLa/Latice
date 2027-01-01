@@ -74,17 +74,23 @@ class MatchMemory:
         self.backend = backend or InMemoryBackend()
         self.business_names = tuple(name for name in (business_names or []) if name)
         self._patterns: Dict[str, RecognizedPattern] = {}
+        self._backend_keys: Dict[str, Set[str]] = {}
+        self._deleted_backend_keys: Set[str] = set()
         self._by_ledger: Dict[str, List[RecognizedPattern]] = {}
         self._index_dirty = True
         
-        for d in self.backend.load().values():
+        for backend_key, d in self.backend.load().items():
             p = RecognizedPattern.from_dict(d)
             p.ledger_signature = _normalize_signature(p.ledger_signature)
             p.bank_signature = self._normalize_bank_signature(p.bank_signature)
             
             if not p.ledger_signature or not p.bank_signature:
+                self._deleted_backend_keys.add(backend_key)
                 continue
             key = _pattern_key(p.ledger_signature, p.bank_signature)
+            self._backend_keys.setdefault(key, set()).add(backend_key)
+            if backend_key != key:
+                self._deleted_backend_keys.add(backend_key)
             existing = self._patterns.get(key)
             if existing:
                 existing.times_seen += p.times_seen
@@ -258,9 +264,12 @@ class MatchMemory:
             p, common = max(overlaps, key=lambda item: len(item[1]))
             new_sig = " ".join(sorted(common))
             if new_sig != p.bank_signature:
-                self._patterns.pop(
-                    _pattern_key(ledger_sig=ledger_sig, bank_sig=p.bank_signature),
-                    None,
+                old_key = _pattern_key(
+                    ledger_sig=ledger_sig, bank_sig=p.bank_signature
+                )
+                self._patterns.pop(old_key, None)
+                self._deleted_backend_keys.update(
+                    self._backend_keys.pop(old_key, set())
                 )
                 p.bank_signature = new_sig
                 clash = self._patterns.get(
@@ -276,9 +285,11 @@ class MatchMemory:
                     )
                     p = clash
                 else:
-                    self._patterns[_pattern_key(
+                    new_key = _pattern_key(
                         ledger_sig=ledger_sig, bank_sig=new_sig
-                    )] = p
+                    )
+                    self._patterns[new_key] = p
+                    self._backend_keys[new_key] = {new_key}
                 self._index_dirty = True
 
             self._touch_pattern(p, bank_text, match_phase, adjustment_type)
@@ -330,9 +341,9 @@ class MatchMemory:
             pattern.times_seen -= 1
 
         if pattern.times_seen <= 0 and pattern.confirmed_count <= 0:
-            self._patterns.pop(
-                _pattern_key(pattern.ledger_signature, pattern.bank_signature), None
-            )
+            key = _pattern_key(pattern.ledger_signature, pattern.bank_signature)
+            self._patterns.pop(key, None)
+            self._deleted_backend_keys.update(self._backend_keys.pop(key, set()))
             self._index_dirty = True
         return True
         
@@ -381,8 +392,14 @@ class MatchMemory:
 
     def save(self) -> None:
         self.backend.save(
-            {k: p.to_dict() for k, p in self._patterns.items()}
+            {k: p.to_dict() for k, p in self._patterns.items()},
+            delete_keys=self._deleted_backend_keys,
         )
+        self._deleted_backend_keys.clear()
+        self._backend_keys = {
+            key: {key}
+            for key in self._patterns
+        }
 
 
 class MemoryMatcher(Matcher):

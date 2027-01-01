@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 class MemoryBackend(Protocol):
     def load(self) -> Dict[str, dict]: ...
-    def save(self, data: Dict[str, dict]): ...
+    def save(
+        self, data: Dict[str, dict], *, delete_keys: Optional[set[str]] = None
+    ) -> None: ...
 
 
 class JSONFileBackend:
@@ -26,7 +28,9 @@ class JSONFileBackend:
             raise ValueError(f"Memory file must contain a JSON object: {self.path}")
         return data
 
-    def save(self, data: Dict[str, dict]) -> None:
+    def save(
+        self, data: Dict[str, dict], *, delete_keys: Optional[set[str]] = None
+    ) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
@@ -40,7 +44,9 @@ class InMemoryBackend:
     def load(self) -> Dict[str, dict]:
         return dict(self._data)
 
-    def save(self, data: Dict[str, dict]) -> None:
+    def save(
+        self, data: Dict[str, dict], *, delete_keys: Optional[set[str]] = None
+    ) -> None:
         self._data = dict(data)
 
 
@@ -80,7 +86,9 @@ class SQLAlchemyBackend:
         finally:
             session.close()
 
-    def save(self, data: Dict[str, dict]) -> None:
+    def save(
+        self, data: Dict[str, dict], *, delete_keys: Optional[set[str]] = None
+    ) -> None:
         model_cls = self._get_model_cls()
         session = self._session_factory()
 
@@ -92,6 +100,11 @@ class SQLAlchemyBackend:
                     model_cls.business_profile_id == self._business_profile_id,
                 ).all()
             }
+
+            for key in (delete_keys or set()) - data.keys():
+                row = existing.pop(key, None)
+                if row is not None:
+                    session.delete(row)
 
             for key, d in data.items():
                 last_matched_at = d.get("last_matched_at")
@@ -126,10 +139,6 @@ class SQLAlchemyBackend:
                         transaction_ids=list(d.get("transaction_ids", [])),
                     ))
 
-
-            for key, row in existing.items():
-                if key not in data:
-                    session.delete(row)
 
             session.commit()
         except Exception:

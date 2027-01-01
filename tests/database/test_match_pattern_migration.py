@@ -4,6 +4,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from database import BusinessProfileModel, DatabaseManager, User
+from matcher.memory_matcher.memory_matcher import MatchMemory
 from matcher.memory_matcher.memory_backend import SQLAlchemyBackend
 
 
@@ -295,4 +296,33 @@ def test_firm_scoped_patterns_are_discarded_during_profile_migration(tmp_path) -
     assert "firm_id" not in columns
     assert "business_profile_id" in columns
     assert patterns == ["shared-key"]
+    db.dispose()
+
+
+def test_match_memory_rejection_deletes_persisted_pattern(tmp_path) -> None:
+    db = DatabaseManager(f"sqlite:///{tmp_path / 'rejected-pattern.db'}")
+    db.init_db()
+    db.run(
+        lambda session: session.add(
+            User(
+                id="rejected-pattern-user",
+                password_hash="x",
+                first_name="Pattern User",
+                phone_no="123",
+            )
+        )
+    )
+    session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+    backend = SQLAlchemyBackend(
+        session_factory, user_id="rejected-pattern-user"
+    )
+
+    memory = MatchMemory(backend=backend)
+    memory.record_match("Vendor Foods", "UPI vendor foods", "fuzzy")
+    memory.save()
+    assert backend.load()
+
+    assert memory.reject_match("Vendor Foods", "UPI vendor foods")
+    memory.save()
+    assert backend.load() == {}
     db.dispose()
